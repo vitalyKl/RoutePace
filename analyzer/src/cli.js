@@ -2,6 +2,9 @@
 // RoutePace analyzer CLI (spec stage 1).
 //
 //   node analyzer/src/cli.js parse --logs <file|dir> [options]
+//   node analyzer/src/cli.js lust-review --records <dir> [options]
+//     (stage 4: reconcile stored Bloodlust plans with logged casts;
+//      see analyzer/src/lust-review.js for its options)
 //
 // Options:
 //   --out <dir>             output directory (default: analyzer/out)
@@ -347,19 +350,27 @@ function main(args) {
   console.log(`output: ${args.out}`);
 }
 
+// Exported before the entry block: lust-review (loaded from it) requires
+// this module back for historyFromDb, and a partially evaluated module
+// would hand it an empty exports object.
+module.exports = { main, parseArgs, parseTz, thinTimeline, historyFromDb };
+
 // argv[0]=node argv[1]=cli.js; the command is argv[2].
 if (require.main === module) {
   const argv = process.argv.slice(2);
-  if (argv[0] !== 'parse') {
-    console.error('usage: node cli.js parse --logs <file|dir> [options]');
-    process.exit(2);
-  }
   try {
-    main(parseArgs(argv.slice(1)));
+    if (argv[0] === 'parse') {
+      main(parseArgs(argv.slice(1)));
+    } else if (argv[0] === 'lust-review') {
+      const lustReview = require('./lust-review');
+      lustReview.main(lustReview.parseLustReviewArgs(argv.slice(1)));
+    } else {
+      console.error('usage: node cli.js parse --logs <file|dir> [options]\n'
+        + '       node cli.js lust-review --records <dir> [options]');
+      process.exit(2);
+    }
   } catch (e) {
     console.error('error: ' + e.message);
     process.exit(1);
   }
 }
-
-module.exports = { main, parseArgs, parseTz, thinTimeline, historyFromDb };

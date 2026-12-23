@@ -181,6 +181,12 @@ function toLuaBenchmark(result, meta = {}) {
   }
   if (meta.minSamples != null) lines.push(`-- Minimum sample size: ${meta.minSamples} (curves below it are flagged insufficient).`);
   if (meta.generated) lines.push('-- Generated: ' + meta.generated);
+  // Addon files receive the shared namespace as a chunk argument (see the
+  // .toc load order); a bare RP global would be nil both in-game and in
+  // the headless smoke run.
+  lines.push('');
+  lines.push('local _, RP = ...');
+  lines.push('');
   const dungeons = Object.keys(benchmark).map(Number).sort((a, b) => a - b);
   if (dungeons.length === 0) {
     lines.push('RP.Benchmark = {}');

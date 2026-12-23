@@ -182,6 +182,7 @@ test('toLuaBenchmark: v2 layout - meta, curves, stats; deterministic order', () 
     checkpointSec: 60, tailPercentile: 10, minSamples: 3,
   });
   assert.match(lua, /RP\.Benchmark = \{/);
+  assert.match(lua, /local _, RP = \.\.\./, 'namespace is received as a chunk argument');
   assert.match(lua, /version = 2,/);
   assert.match(lua, /season = "12\.0",/);
   assert.match(lua, /curves = \{/);

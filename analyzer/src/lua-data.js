@@ -149,16 +149,24 @@ function parseTable(s, i) {
       t[key] = val.value;
       i = val.i;
     } else if (/[A-Za-z_]/.test(s[i])) {
-      // Bare identifier key (name = value), only valid when '=' follows.
+      // Bare identifier: a keyword value (true/false/nil/function) when no
+      // '=' follows, otherwise a name = value key.
       const start = i;
       const w = readWord(s, i);
       const j = skipTrivia(s, w.i);
-      if (s[j] !== '=' || s[j + 1] === '=') {
+      const isKeyword = w.value === 'true' || w.value === 'false'
+        || w.value === 'nil' || w.value === 'function';
+      if (isKeyword && s[j] !== '=') {
+        const val = parseValue(s, i);
+        positional.push(val.value);
+        i = val.i;
+      } else if (s[j] !== '=' || s[j + 1] === '=') {
         throw new LuaDataError('unexpected identifier "' + w.value + '" at ' + start);
+      } else {
+        const val = parseValue(s, j + 1);
+        t[w.value] = val.value;
+        i = val.i;
       }
-      const val = parseValue(s, j + 1);
-      t[w.value] = val.value;
-      i = val.i;
     } else {
       const val = parseValue(s, i);
       positional.push(val.value);

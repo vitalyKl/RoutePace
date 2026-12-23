@@ -1,9 +1,10 @@
 # RoutePace combat-log analyzer (external, Node.js)
 
-Stage 1 of the development spec: turns raw `WoWCombatLog*.txt` segments into
-normalized run records that the in-game addon may never produce itself
-(the Midnight API forbids reading files or the combat log from inside the
-addon). Everything here runs on your PC, outside the game.
+Stages 1, 2 and 4 of the development spec: turns raw `WoWCombatLog*.txt`
+segments into normalized run records that the in-game addon may never produce
+itself (the Midnight API forbids reading files or the combat log from inside
+the addon), builds the pace benchmarks from them, and reconciles Bloodlust
+plans against logged casts. Everything here runs on your PC, outside the game.
 
 ## What it does
 
@@ -29,6 +30,7 @@ addon). Everything here runs on your PC, outside the game.
 
 ```
 node src/cli.js parse --logs <file|dir> [options]
+node src/cli.js lust-review --records <dir> [options]
 ```
 
 | option | meaning |
@@ -41,6 +43,11 @@ node src/cli.js parse --logs <file|dir> [options]
 | `--dungeon <idx>` | force dungeon context (otherwise detected from MAP_CHANGE zone hints when matching is unavailable) |
 | `--lust <ids>` | comma-separated lust spell ids (default: Bloodlust/Heroism/Time Warp/Primal Rage/Fury of the Aspects) |
 | `--slack-min <n>` | run-window slack in minutes (default 30) |
+
+`lust-review` options: `--records <dir>` (required, the analyzer's
+`out/records`), `--savedvars <RoutePace.lua>`, `--mdt <MythicDungeonTools.lua>`
+(default: next to `--savedvars`), `--season <path>`, `--out <file>`
+(default `out/lust-review.json`).
 
 Output layout:
 
@@ -63,6 +70,33 @@ Bloodlust "should" be used. The in-game plan (`LustPlan.lua`, spec stage 3)
 is therefore set manually by the player, keyed to the exact route fingerprint.
 If Lust statistics are ever wanted, the right source is an aggregation over
 many runs (e.g. a Warcraft Logs parser), not local combat logs.
+
+## Bloodlust review (stage 4, local part)
+
+`lust-review` reconciles the plans stored in RoutePace SavedVariables with
+the casts recorded by `parse` - after the run, never during it, and always
+informational (nothing is ever written back to a route or a plan):
+
+```
+node src/cli.js lust-review --records out/records --savedvars <RoutePace.lua>
+```
+
+For every matched run it reports: the stored plan (looked up by the route
+fingerprint recorded with the run; a changed fingerprint is flagged, a legacy
+run without one falls back to a single stored plan with a note), each cast
+mapped onto a route pull through the recorded force timeline, per-pull
+coverage (was lust used where planned, and how far into the pull did it
+land - a descriptive timing comparison, no causality is claimed), and casts
+that were not planned. Segments with casts but no matched run are listed
+separately so nothing is silently dropped.
+
+The route plan is rebuilt from the MDT preset (`MythicDungeonTools.lua`) and
+SeasonData by `src/route-plan.js`, a JavaScript mirror of the addon's
+`Data:Plan`/`Data:Fingerprint` - the fingerprint must stay byte-identical to
+the addon's, or stored plans would never match. The report's `population`
+section stays empty by design (see the decision above); `localTally` is an
+informational count over this account's own runs only and is not a
+recommendation source.
 
 ## Known limitations (documented, not hidden)
 
@@ -95,9 +129,14 @@ file and the expected record are asserted end-to-end by the integration test.
 
 The records collected here are the raw material for the addon's pace
 benchmarks. `../tools/build_benchmark.js` aggregates them into
-`BenchmarkData.lua` (median force share per checkpoint second, per dungeon and
-outcome tier +3/+2/+1); the building logic lives in `src/benchmark-builder.js`
-and is unit tested. Regenerate the curves after each log-collection session:
+`BenchmarkData.lua`: per dungeon and outcome tier +3/+2/+1, the slow-tail
+force share at each checkpoint second (default P10, configurable via
+`--tail`), made monotonic, plus per-curve sample stats (`--min-samples`,
+default 3 - curves below the minimum are flagged `insufficient` in the
+snapshot and shown as such in the addon instead of a deviation). The
+building logic lives in `src/benchmark-builder.js` and is unit tested; the
+snapshot also records season, generation date and the aggregation
+parameters. Regenerate the curves after each log-collection session:
 
 ```
 node ../tools/build_benchmark.js --records out/records --savedvars <RoutePace.lua>

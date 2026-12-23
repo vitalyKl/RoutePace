@@ -73,6 +73,17 @@ test('path assignments merge into one root', () => {
   assert.strictEqual(roots.RP.L, 'x');
 });
 
+test('keyword values in positional position (MDT object notes)', () => {
+  // Real MythicDungeonTools data carries { 1, true, "LUST" } style lists:
+  // true/false/nil without '=' are values, not keys.
+  const { roots } = parseLuaFile('X = { ["d"] = { "137.9", 1, true, false, nil, "LUST" } }');
+  assert.deepStrictEqual(roots.X.d, ['137.9', 1, true, false, undefined, 'LUST']);
+  // a keyword immediately followed by '=' is still a named key
+  const { roots: r2 } = parseLuaFile('Y = { truely = 1, ["nil"] = 2 }');
+  assert.strictEqual(r2.Y.truely, 1);
+  assert.strictEqual(r2.Y.nil, 2);
+});
+
 test('garbage fails loudly', () => {
   assert.throws(() => parseLuaFile('X = { , }'), LuaDataError);
   assert.throws(() => parseLuaFile('X = { a = }'), LuaDataError);

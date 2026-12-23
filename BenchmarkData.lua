@@ -5,4 +5,7 @@
 -- Checkpoint step: 60 s. Slow-tail P10 over recorded runs, made monotonic.
 -- Minimum sample size: 3 (curves below it are flagged insufficient).
 -- Generated: 2026-12-23
+
+local _, RP = ...
+
 RP.Benchmark = {}
