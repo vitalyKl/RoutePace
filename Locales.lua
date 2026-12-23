@@ -53,6 +53,12 @@ RP.translations.ruRU = {
   ["Dungeon detection ambiguous."] = "Не удалось однозначно определить подземелье.",
   ["Run history"] = "История забегов",
   ["No runs in history."] = "История забегов пуста.",
+  ["Bloodlust plan:"] = "План Bloodlust:",
+  ["Clear"] = "Очистить",
+  ["Not set - e.g. 5, 12"] = "не задан — например 5, 12",
+  ["No valid pulls."] = "Нет корректных пуллов.",
+  ["Bloodlust on pulls: %s"] = "Bloodlust на пуллах: %s",
+  ["Ticks on the bar show where Bloodlust starts."] = "Тики на полосе показывают, где начинается Bloodlust.",
   ["no active run"] = "нет активного забега",
   ["dungeon=%s route=%s kills=%d/%d offset=%s current=%d"] = "подземелье=%s маршрут=%s убито=%d/%d смещение=%s текущий пул=%d",
 }

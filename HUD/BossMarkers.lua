@@ -28,6 +28,9 @@ local MIN_GAP = 44
 
 local frame
 local markers = {}
+-- Bloodlust plan ticks (spec stage 3); declared up here because HideAll,
+-- defined below, already references them.
+local lustMarkers = {}
 
 local function marker(i)
   if not markers[i] then
@@ -78,6 +81,9 @@ function Markers:HideAll()
     markers[i].inner:Hide()
     markers[i].outline:Hide()
     markers[i].label:Hide()
+  end
+  for i = 1, #lustMarkers do
+    lustMarkers[i]:Hide()
   end
 end
 
@@ -152,6 +158,45 @@ function Markers:Render(plan, total, showBar)
 end
 
 ------------------------------------------------------------------------
+-- Bloodlust plan markers (spec stage 3)
+------------------------------------------------------------------------
+-- Thin ticks on the bar at the planned Bloodlust points: forces before the
+-- marked pull over the route total, on the same linear axis as the fill and
+-- the boss icons. Level 3: over the fill and frame, under the boss rings.
+
+local function lustMarker(k)
+  if not lustMarkers[k] then
+    local barTop = HUD.Bar:GetTop()
+    local t = frame:CreateTexture(nil, "ARTWORK", nil, 3)
+    t:SetSize(3, 34)
+    t:SetPoint("CENTER", barTop, "TOPLEFT", 0, -20)
+    local c = RP.color.warning or { 1, 0.76, 0.25 }
+    t:SetColorTexture(c[1], c[2], c[3], 0.95)
+    lustMarkers[k] = t
+  end
+  return lustMarkers[k]
+end
+
+function Markers:RenderLust(plan, total, showBar)
+  local Tracker = RP.Tracker
+  local used = 0
+  if showBar and plan and total and total > 0 and RP.LustPlan then
+    local percents = RP.LustPlan:MarkerPercents(Tracker.dungeonIdx, Tracker.preset, plan)
+    local Bar = HUD.Bar
+    local barTop = Bar:GetTop()
+    for k, pct in ipairs(percents) do
+      used = k
+      local m = lustMarker(k)
+      m:SetPoint("CENTER", barTop, "TOPLEFT", Bar:TrackX(pct), -20)
+      m:Show()
+    end
+  end
+  for i = used + 1, #lustMarkers do
+    lustMarkers[i]:Hide()
+  end
+end
+
+------------------------------------------------------------------------
 -- Test mode markers: the first bosses of the test dungeon with real
 -- portraits, at fixed sample percents.
 ------------------------------------------------------------------------
@@ -173,6 +218,10 @@ local function testBossIds(n)
 end
 
 function Markers:RenderTest(showBar)
+  -- no Bloodlust plan in test mode: hide any ticks left from a real run
+  for i = 1, #lustMarkers do
+    lustMarkers[i]:Hide()
+  end
   if not showBar then
     self:HideAll()
     return

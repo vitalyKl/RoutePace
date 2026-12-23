@@ -56,6 +56,9 @@ local defaults = {
   run = nil,       -- live progress, survives /reload
   history = {},    -- finalized key runs (append-only ledger, spec 4.1.1)
   runSeq = 0,      -- sequence for runId generation
+  -- Bloodlust plans (spec stage 3): [dungeonIdx][presetUid][fingerprint] =
+  -- { [pullIdx] = true }. Pinned to the route fingerprint, see LustPlan.lua.
+  lustPlans = {},
   schemaVersion = 1,
 }
 

@@ -18,6 +18,7 @@ Locales.lua
 Core.lua
 Data.lua
 RunHistory.lua
+LustPlan.lua
 Tracker.lua
 HUD\HUD.lua
 HUD\Bar.lua

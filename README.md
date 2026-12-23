@@ -20,8 +20,10 @@ addon works standalone as well.
   percent under each icon. Back-to-back fights never overlap: icons are
   pushed apart by one ring width while keeping their true percent labels.
 - **Plan line**: mobs killed % | plan now % | route deviation ("over plan /
-  under plan / on plan") or "after this pull". The deviation is a route
-  metric; ahead/behind wording is reserved for the time-based benchmark pace.
+  under plan / on plan") or "after this pull", plus the benchmark pace
+  ("+3 2.1% ahead / behind") against the generated +3/+2/+1 curves for the
+  best tier still achievable. The route deviation is a route metric;
+  ahead/behind wording belongs to the time-based benchmark.
 - **Timer line**: elapsed / limit, +2/+3 chest deadlines, over-time badge.
 - **Prediction line**: linear finish estimate, coloured by margin.
 - **Run history** (`/rp history`): completed and abandoned key runs are
@@ -34,9 +36,15 @@ addon works standalone as well.
   no tiebreaker) reports "unknown" instead of guessing; boss kills are only
   confirmed by exact encounterID, exact normalized name or the explicit
   alias table — never by substring.
+- **Bloodlust plan**: mark the pulls where the group pops Bloodlust in the
+  settings panel; the bar shows a tick at each planned point (forces before
+  the pull over the route total). Plans are stored per dungeon, route and
+  route fingerprint — editing the MDT route retires the plan instead of
+  misplacing the markers.
 - **Settings panel** (right-click the HUD, `/rp config` or the minimap
   button's right click): show/hide, scale, opacity, click-through lock,
-  per-line visibility, MDT route picker, position reset.
+  per-line visibility, MDT route picker, Bloodlust plan editor, position
+  reset.
 - Drag the HUD with the left button; position is saved per account.
 - Test mode outside dungeons renders a sample +15 run so the layout can be
   checked anywhere; inside an instance it never shows the sample.
@@ -64,6 +72,7 @@ Core.lua             namespace, event bus, saved variables, slash commands
 Locales.lua          ruRU strings + locale framework
 Data.lua             season snapshot + MDT preset/plan access, dungeon detect
 RunHistory.lua       finalized key runs ledger (runId, outcome, schema)
+LustPlan.lua         Bloodlust plan storage and marker positions (stage 3)
 Tracker.lua          live progress: scenario forces, boss kills, timer, prediction
 SeasonData.lua       generated season snapshot (see tools/regen_season.js)
 BenchmarkData.lua    generated pace curves +3/+2/+1 (see tools/build_benchmark.js)

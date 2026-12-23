@@ -242,6 +242,7 @@ local function refresh()
 
   Bar:SetMarker(pct, showBar)
   Markers:Render(plan, total, showBar)
+  Markers:RenderLust(plan, total, showBar)
   -- the icons carry their own percent labels; only the bar ends stay as ticks
   Bar:RenderTicks({ { pos = 0, label = "0%" }, { pos = 1, label = "100%" } }, showBar)
 

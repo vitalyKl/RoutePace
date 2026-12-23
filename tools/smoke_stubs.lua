@@ -90,6 +90,9 @@ function methods.SetChecked(self, v) self.__checked = v end
 function methods.GetChecked(self) return self.__checked end
 
 function methods.SetText(self, t) self.__text = t end
+function methods.GetText(self) return self.__text or "" end
+function methods.SetAutoFocus() end
+function methods.ClearFocus() end
 function methods.SetJustifyH() end
 function methods.SetWordWrap() end
 function methods.SetTextColor() end
@@ -484,6 +487,74 @@ function __smoke()
   __scenario.criteria = nil
   __challenge = false
   Tracker:Refresh(true)
+
+  ------------------------------------------------------------------------
+  -- Bloodlust plan (stage 3): storage keyed by dungeon/route/fingerprint,
+  -- marker positions at cumBefore/total, parsing and /reload persistence
+  ------------------------------------------------------------------------
+  local fakePlan = {
+    count = 3, forces = { 10, 20, 70 }, cum = { 10, 30, 100 }, total = 100,
+    bosses = { {}, {}, {} },
+  }
+  local fp = __RP.Data:Fingerprint(fakePlan)
+  check(fp ~= nil, "plan fingerprint computed")
+  check(next(__RP.LustPlan:GetPulls(11, "uid1", fp) or {}) == nil, "no plan before setting")
+  __RP.LustPlan:SetPull(11, "uid1", fp, 2, true)
+  __RP.LustPlan:SetPull(11, "uid1", fp, 3, true)
+  local percents = __RP.LustPlan:MarkerPercents(11, { uid = "uid1" }, fakePlan)
+  check(#percents == 2 and math.abs(percents[1] - 0.1) < 1e-9 and math.abs(percents[2] - 0.3) < 1e-9,
+    "markers at cumBefore/total (got " .. table.concat(percents, ",") .. ")")
+  __RP.LustPlan:SetPull(11, "uid1", fp, 1, true)
+  percents = __RP.LustPlan:MarkerPercents(11, { uid = "uid1" }, fakePlan)
+  check(#percents == 3 and percents[1] == 0, "first pull marker sits at 0%")
+  -- a different route shape must not see the plan
+  check(#__RP.LustPlan:MarkerPercents(11, { uid = "uid1" },
+    { count = 2, forces = { 50, 50 }, cum = { 50, 100 }, total = 100, bosses = {} }) == 0,
+    "changed route retires the plan")
+  -- parsing: valid kept and sorted, everything else dropped and counted
+  local valid, invalid = __RP.LustPlan:ParsePulls("5, 12; 5 0 99 abc 2.5", 20)
+  check(#valid == 2 and valid[1] == 5 and valid[2] == 12 and invalid == 4,
+    "ParsePulls keeps valid sorted and drops the rest (invalid=" .. tostring(invalid) .. ")")
+  -- unmark removes; an emptied plan leaves no trace in the db
+  __RP.LustPlan:SetPull(11, "uid1", fp, 1, false)
+  check(__RP.LustPlan:PullsString(11, "uid1", fp) == "2, 3", "PullsString lists sorted pulls")
+  __RP.LustPlan:SetPull(11, "uid1", fp, 2, false)
+  __RP.LustPlan:SetPull(11, "uid1", fp, 3, false)
+  check(__RP.db.lustPlans[11] == nil, "empty plan leaves no trace in the db")
+  -- persistence across /reload
+  __RP.LustPlan:SetList(11, "smoke", fp, { 2, 3 })
+  __dispatch("ADDON_LOADED", "RoutePace")
+  check(__RP.LustPlan:PullsString(11, "smoke", fp) == "2, 3", "plan survives /reload")
+  -- bar markers: two visible ticks at the planned positions
+  __RP.Tracker.dungeonIdx = 11
+  __RP.Tracker.preset = _G.MythicDungeonToolsDB.global.presets[11][1]
+  __RP.HUD.BossMarkers:RenderLust(fakePlan, 100, true)
+  local shownLust = 0
+  for _, t in ipairs(__createdTextures) do
+    if t.__w == 3 and t.__h == 34 and t.__shown then shownLust = shownLust + 1 end
+  end
+  check(shownLust == 2, "two Bloodlust ticks shown (got " .. shownLust .. ")")
+  __RP.HUD.BossMarkers:RenderLust(nil, 0, false)
+  shownLust = 0
+  for _, t in ipairs(__createdTextures) do
+    if t.__w == 3 and t.__h == 34 and t.__shown then shownLust = shownLust + 1 end
+  end
+  check(shownLust == 0, "ticks hidden without a plan")
+  -- the settings editor works on the REAL route fingerprint (the fake plan
+  -- above is keyed to fakePlan's fingerprint, so save one under the real
+  -- route too: the same uid may hold plans for several route shapes)
+  local realPlan = __RP.Data:Plan(11, __RP.Tracker.preset)
+  check(realPlan ~= nil, "real smoke plan available")
+  if realPlan then
+    __RP.LustPlan:SetList(11, "smoke", __RP.Data:Fingerprint(realPlan), { 2, 3 })
+    __RP:OpenSettings()
+    local editorText
+    for _, fr in ipairs(__frames) do
+      if fr.__name == "EditBox" then editorText = fr.__text end
+    end
+    check(editorText == "2, 3", "settings editor shows the saved plan (got " .. tostring(editorText) .. ")")
+  end
+  check(#__runtimeErrors == 0, "no errors with bloodlust plan: " .. table.concat(__runtimeErrors, " | "))
 
   -- leaving to the world: back to test mode without errors
   __setZone(nil)

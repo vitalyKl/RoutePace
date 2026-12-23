@@ -16,7 +16,7 @@ local function buildSettings()
   local Data, Tracker = RP.Data, RP.Tracker
   local L = RP.L
   local f = CreateFrame("Frame", "RoutePaceSettingsFrame", UIParent)
-  f:SetSize(320, 460)
+  f:SetSize(320, 560)
   f:SetPoint("CENTER")
   f:SetFrameStrata("DIALOG")
   f:EnableMouse(true)
@@ -125,6 +125,88 @@ local function buildSettings()
   local routeNote = label("", f, 12, y)
   y = y - 26
 
+  -- Bloodlust plan (spec stage 3): which pulls of the current route get
+  -- Bloodlust. The bar shows a tick at each planned point (forces before the
+  -- pull over the route total). The plan is pinned to the route fingerprint:
+  -- editing the MDT route retires it instead of misplacing the markers.
+  local lustLabel = label(L["Bloodlust plan:"], f, 12, y)
+  lustLabel:SetPoint("RIGHT", f, "RIGHT", -12, 0)
+  y = y - 24
+  local lustInput = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+  lustInput:SetSize(120, 20)
+  lustInput:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+  if lustInput.SetAutoFocus then lustInput:SetAutoFocus(false) end
+  local lustClear = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  lustClear:SetSize(80, 20)
+  lustClear:SetPoint("LEFT", lustInput, "RIGHT", 8, 0)
+  lustClear:SetText(L["Clear"])
+  y = y - 24
+  local lustNote = label("", f, 12, y)
+  y = y - 28
+
+  -- The route context the editor works on: the dungeon we are in (or the
+  -- last one) and its selected route. nil when no route can be resolved.
+  local function lustContext()
+    local target = Tracker.dungeonIdx or (RP.db and RP.db.lastDungeonIdx)
+    if target == nil then return nil end
+    local preset = Tracker.dungeonIdx == target and Tracker.preset or Data:SelectedPreset(target)
+    if preset == nil then return nil end
+    local plan = Data:Plan(target, preset)
+    if plan == nil then return nil end
+    return { dungeonIdx = target, preset = preset, plan = plan,
+      fingerprint = Data:Fingerprint(plan) }
+  end
+
+  local function refreshLust()
+    local ctx = lustContext()
+    if not ctx then
+      lustLabel:SetText(L["Bloodlust plan:"])
+      local target = Tracker.dungeonIdx or (RP.db and RP.db.lastDungeonIdx)
+      lustNote:SetText(RP:Hex("muted", target == nil
+        and L["No dungeon detected."] or L["No MDT route found for this dungeon."]))
+      lustInput:SetText("")
+      return
+    end
+    lustLabel:SetText(L["Bloodlust plan:"]
+      .. RP:Hex("muted", "  |  ") .. (Data:Name(ctx.dungeonIdx) or "")
+      .. RP:Hex("dim", "  ") .. RP:Hex("muted", Data:RouteText(ctx.preset)))
+    local s = RP.LustPlan:PullsString(ctx.dungeonIdx, ctx.preset.uid, ctx.fingerprint)
+    if s then
+      lustInput:SetText(s)
+      lustNote:SetText(RP:Hex("muted", L["Ticks on the bar show where Bloodlust starts."]))
+    else
+      lustInput:SetText("")
+      lustNote:SetText(RP:Hex("muted", L["Not set - e.g. 5, 12"]))
+    end
+  end
+
+  lustClear:SetScript("OnClick", function()
+    local ctx = lustContext()
+    if not ctx then return end
+    RP.LustPlan:Clear(ctx.dungeonIdx, ctx.preset.uid, ctx.fingerprint)
+    refreshLust()
+    RP:Fire("TRACKER_UPDATED")
+  end)
+
+  lustInput:SetScript("OnEnterPressed", function(self)
+    local ctx = lustContext()
+    if not ctx then return end
+    local text = self.GetText and self:GetText() or ""
+    local valid, invalid = RP.LustPlan:ParsePulls(text, ctx.plan.count)
+    RP.LustPlan:SetList(ctx.dungeonIdx, ctx.preset.uid, ctx.fingerprint, valid)
+    if #valid == 0 then
+      lustNote:SetText(RP:Hex("warning", invalid > 0
+        and L["No valid pulls."] or L["Not set - e.g. 5, 12"]))
+    else
+      local parts = {}
+      for _, v in ipairs(valid) do parts[#parts + 1] = tostring(v) end
+      lustNote:SetText(RP:Hex("muted", string.format(L["Bloodlust on pulls: %s"],
+        table.concat(parts, ", "))))
+    end
+    if self.ClearFocus then self:ClearFocus() end
+    RP:Fire("TRACKER_UPDATED")
+  end)
+
   local reset = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
   reset:SetSize(140, 24)
   reset:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
@@ -169,6 +251,7 @@ local function buildSettings()
     else
       routeNote:SetText("")
     end
+    refreshLust()
   end
 
   settingsFrame = f
