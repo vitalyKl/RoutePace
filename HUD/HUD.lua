@@ -77,23 +77,19 @@ end
 ------------------------------------------------------------------------
 -- Rendering helpers
 ------------------------------------------------------------------------
-local function keystoneLevel()
-  local ok, level = pcall(C_ChallengeMode.GetActiveKeystoneInfo)
-  if not ok or level == nil then return nil end
-  if type(level) == "table" then level = level.keystoneLevel or level.level end
-  if type(level) == "number" and level > 0 and not RP.issecret(level) then return level end
-  return nil
-end
-
--- Pace state from the delta vs the plan: color + text.
-local function paceState(delta)
+-- Deviation of the actual forces from the planned route position, in percent
+-- points. This is a ROUTE metric (RouteProgress, spec 4.1.5): it says where
+-- the group stands on the chosen MDT route, not how fast they are going.
+-- The ahead/behind wording is reserved for the time-based BenchmarkPace that
+-- arrives with the benchmark data; route deviation gets its own labels.
+local function routeState(delta)
   local L = RP.L
   if delta <= -2 then
     return RP.color.danger, RP:Hex("danger", string.format(L["%.1f%% MISSING"], -delta))
   elseif delta < -0.5 then
-    return RP.color.warning, RP:Hex("warning", string.format(L["%.1f%% behind"], -delta))
+    return RP.color.warning, RP:Hex("warning", string.format(L["%.1f%% under plan"], -delta))
   elseif delta >= 0.5 then
-    return RP.color.accent, RP:Hex("accent", string.format(L["+%.1f%% ahead"], delta))
+    return RP.color.accent, RP:Hex("accent", string.format(L["+%.1f%% over plan"], delta))
   end
   return RP.color.warning, RP:Hex("accent", L["on plan"])
 end
@@ -104,7 +100,9 @@ end
 local function refreshWaiting(showBar)
   local Tracker, Bar, Text, Markers = RP.Tracker, HUD.Bar, HUD.Text, HUD.BossMarkers
   local L = RP.L
-  Text:SetHeader(RP:Hex("muted", L["No dungeon detected."]))
+  local headKey = Tracker.detectionState == "ambiguous"
+    and "Dungeon detection ambiguous." or "No dungeon detected."
+  Text:SetHeader(RP:Hex("muted", L[headKey]))
   Bar:SetVisible(showBar)
   -- No progress data yet: the fill stays hidden, only the bare track shows.
   Bar:SetProgress(0)
@@ -175,7 +173,7 @@ local function refresh()
 
   -- header: dungeon name, key level, pull count, time margin
   local name = Data:Name(Tracker.dungeonIdx) or ""
-  local level = inKey and keystoneLevel()
+  local level = inKey and Tracker:KeyLevel()
   local head = RP:Hex("text", name) .. (level and RP:Hex("warning", " +" .. level) or "")
   local n = plan and plan.count
   if n then
@@ -197,12 +195,23 @@ local function refresh()
   -- kill bar
   local pct = (total > 0) and math.min(1, Tracker.kills / total) or 0
   Bar:SetProgress(pct)
-  -- current percent now lives in the first text row under the bar, so the
-  -- bar itself stays clean for the marker and boss rings.
-  local pctStr = RP:Hex("muted", L["Mobs killed"] .. " ") .. RP:Hex("text", string.format("%.1f%%", pct * 100))
+  -- Current percent now lives in the first text row under the bar, so the bar
+  -- itself stays clean for the marker and boss rings. While the scenario is
+  -- unreadable the value is the last confirmed one: dim it and mark it "?"
+  -- instead of presenting it as fresh (spec 4.1.2).
+  local pctStr
+  if Tracker.forcesStale then
+    pctStr = RP:Hex("muted", L["Mobs killed"] .. " ")
+      .. RP:Hex("dim", string.format("%.1f%%", pct * 100) .. " ?")
+  else
+    pctStr = RP:Hex("muted", L["Mobs killed"] .. " ") .. RP:Hex("text", string.format("%.1f%%", pct * 100))
+  end
 
+  -- Route deviation (RouteProgress): only while the forces are fresh. The
+  -- time-based BenchmarkPace will get its own display once benchmark data
+  -- exists (spec 4.1.5 / stage 2); ahead/behind wording stays reserved for it.
   local delta = nil
-  if plan and total > 0 and inKey and run and run.challenge then
+  if plan and total > 0 and inKey and run and run.challenge and not Tracker.forcesStale then
     delta = (Tracker.kills - Tracker.planBefore) / total * 100
   end
   Bar:SetPace(delta)
@@ -218,7 +227,7 @@ local function refresh()
   elseif not plan then
     Text:SetPlan(RP:Hex("muted", L["No MDT route found for this dungeon."]))
   elseif delta then
-    local _, state = paceState(delta)
+    local _, state = routeState(delta)
     Text:SetPlan(pctStr .. RP:Hex("dim", "  |  ") .. RP:Hex("muted", L["Plan now"] .. " ")
       .. RP:Hex("text", RP:FormatPercent(Tracker.planBefore, total))
       .. RP:Hex("dim", "  |  ") .. state)

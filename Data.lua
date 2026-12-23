@@ -95,12 +95,28 @@ end
 ------------------------------------------------------------------------
 -- Dungeon detection (built-in APIs first)
 ------------------------------------------------------------------------
--- Map the zone we stand in to a dungeon the way MDT does: zone ids registered
--- by the dungeon (GetBestMapForUnit), subzone text to break shared-zone ties,
--- challenge map id as the last built-in option.
-function Data:Detect()
+-- Map the zone we stand in to a dungeon the way MDT does. Returns the index
+-- and a status string (spec 4.1.4):
+--   "ok"        - one unambiguous result;
+--   "ambiguous" - several dungeons match and nothing resolves the tie;
+--   "none"      - no match at all.
+-- An ambiguous result is never silently resolved to "the first one": callers
+-- must treat it as unknown and must not fall back to the previous run.
+-- Order of evidence: the challenge map id (definitive inside a key), then the
+-- zone ids registered by the dungeon, subzone text to break shared-zone ties,
+-- and MDT's own mapping as a last resort.
+function Data:DetectEx()
   local season = Season()
-  if not season then return nil end
+  if not season then return nil, "none" end
+
+  -- In a key: Blizzard reports the challenge map id directly, which is the
+  -- definitive identity of the run.
+  local ok, active = pcall(C_ChallengeMode.GetActiveChallengeMapID)
+  if ok and active and not RP.issecret(active) then
+    for idx, d in pairs(season) do
+      if type(d) == "table" and d.mapID == active then return idx, "ok" end
+    end
+  end
 
   local zoneID
   local ok2, z = pcall(C_Map.GetBestMapForUnit, "player")
@@ -120,7 +136,7 @@ function Data:Detect()
       end
     end
     if candidates then
-      if #candidates == 1 then return candidates[1] end
+      if #candidates == 1 then return candidates[1], "ok" end
       -- Shared entrance zones: prefer the dungeon whose subzone we are in.
       local ok3, sub = pcall(GetSubZoneText)
       if ok3 and type(sub) == "string" and sub ~= "" then
@@ -129,30 +145,43 @@ function Data:Detect()
           if type(d) == "table" and type(d.subzones) == "table" then
             for _, areaID in ipairs(d.subzones) do
               local ok4, name = pcall(C_Map.GetAreaInfo, areaID)
-              if ok4 and name == sub then return idx end
+              if ok4 and name == sub then return idx, "ok" end
             end
           end
         end
       end
-      table.sort(candidates)
-      return candidates[1]
+      return nil, "ambiguous"
     end
   end
 
-  -- In a key: Blizzard reports the challenge map id directly.
-  local ok, active = pcall(C_ChallengeMode.GetActiveChallengeMapID)
-  if ok and active and not RP.issecret(active) then
-    for idx, d in pairs(season) do
-      if type(d) == "table" and d.mapID == active then return idx end
-    end
-  end
   -- Fallback: MDT's own zone mapping, only if MDT exposes it.
   local m = MDT()
   if m and type(m.GetDungeonIdxForCurrentLocation) == "function" then
     local ok5, idx = pcall(m.GetDungeonIdxForCurrentLocation, m)
-    if ok5 and idx then return idx end
+    if ok5 and idx then return idx, "ok" end
   end
-  return nil
+  return nil, "none"
+end
+
+function Data:Detect()
+  local idx = self:DetectEx()
+  return idx
+end
+
+------------------------------------------------------------------------
+-- Boss aliases (spec 4.1.3)
+------------------------------------------------------------------------
+-- Manual table of alternate names a boss fight is known by, for the cases
+-- where the event side and the season snapshot disagree beyond exact match.
+-- Keyed by dungeon index, then by the lowercase SeasonData name; the value is
+-- the list of alternative (already normalized) names to also accept.
+-- Example: Data.BossAliases[11] = { ["rastakhan"] = { "king rastakhan" } }
+Data.BossAliases = {}
+
+function Data:GetBossAliases(dungeonIdx, nameLower)
+  local t = dungeonIdx and self.BossAliases[dungeonIdx]
+  local list = t and t[nameLower]
+  return type(list) == "table" and list or {}
 end
 
 ------------------------------------------------------------------------
@@ -246,4 +275,32 @@ function Data:Plan(dungeonIdx, preset)
     bosses[i] = list
   end
   return { count = n, forces = forces, cum = cum, total = running, bosses = bosses }
+end
+
+------------------------------------------------------------------------
+-- Route fingerprint
+------------------------------------------------------------------------
+-- Compact deterministic fingerprint of a plan (pull count, forces and boss
+-- ids/names). Used to detect that an MDT preset changed underneath a saved
+-- pick or a future Bloodlust plan. Not cryptographic: a djb2 hash kept exact
+-- in doubles, stable across reloads for identical data.
+function Data:Fingerprint(plan)
+  if type(plan) ~= "table" then return nil end
+  local count = tonumber(plan.count) or 0
+  local parts = { tostring(count) }
+  for i = 1, count do
+    parts[#parts + 1] = tostring(plan.forces and plan.forces[i] or 0)
+    local bosses = plan.bosses and plan.bosses[i]
+    if type(bosses) == "table" then
+      for _, b in ipairs(bosses) do
+        parts[#parts + 1] = tostring(b and (b.encounterID or b.name or "?") or "?")
+      end
+    end
+  end
+  local s = table.concat(parts, ",")
+  local h = 5381
+  for i = 1, #s do
+    h = (h * 33 + s:byte(i)) % 2147483647
+  end
+  return string.format("%d:%08x", #s, h)
 end

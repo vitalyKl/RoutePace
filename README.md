@@ -19,10 +19,21 @@ addon works standalone as well.
   (green = killed, amber = current pull, grey = upcoming) and the planned
   percent under each icon. Back-to-back fights never overlap: icons are
   pushed apart by one ring width while keeping their true percent labels.
-- **Plan line**: mobs killed % | plan now % | ahead/behind or "after this
-  pull".
+- **Plan line**: mobs killed % | plan now % | route deviation ("over plan /
+  under plan / on plan") or "after this pull". The deviation is a route
+  metric; ahead/behind wording is reserved for the time-based benchmark pace.
 - **Timer line**: elapsed / limit, +2/+3 chest deadlines, over-time badge.
 - **Prediction line**: linear finish estimate, coloured by margin.
+- **Run history** (`/rp history`): completed and abandoned key runs are
+  recorded in SavedVariables exactly once (stable `runId`, schema version,
+  forces, route fingerprint, +3/+2/+1 outcome from the finish time). The
+  ledger survives `/reload` and is capped by `settings.historyMax`.
+- **Robust tracking**: when the scenario API is unavailable or a value is
+  secret, the last confirmed forces are kept and shown dimmed with "?"
+  instead of resetting to 0; ambiguous dungeon detection (shared zones with
+  no tiebreaker) reports "unknown" instead of guessing; boss kills are only
+  confirmed by exact encounterID, exact normalized name or the explicit
+  alias table — never by substring.
 - **Settings panel** (right-click the HUD, `/rp config` or the minimap
   button's right click): show/hide, scale, opacity, click-through lock,
   per-line visibility, MDT route picker, position reset.
@@ -43,6 +54,7 @@ addon works standalone as well.
 | `/rp lock` / `/rp unlock` | click-through lock |
 | `/rp scale <0.5..2>` | HUD scale |
 | `/rp status` | print live tracking state |
+| `/rp history` | list recently finalized key runs |
 
 ## Layout
 
@@ -51,6 +63,7 @@ RoutePace.toc        load order
 Core.lua             namespace, event bus, saved variables, slash commands
 Locales.lua          ruRU strings + locale framework
 Data.lua             season snapshot + MDT preset/plan access, dungeon detect
+RunHistory.lua       finalized key runs ledger (runId, outcome, schema)
 Tracker.lua          live progress: scenario forces, boss kills, timer, prediction
 SeasonData.lua       generated season snapshot (see tools/regen_season.js)
 Minimap.lua          minimap button
@@ -72,7 +85,10 @@ npm install            # luaparse + fengari
 node tools/check_lua.js [addonDir]     # Lua 5.1 syntax check of every file
 node tools/smoke.js [addonDir]         # headless run of the whole addon on a
                                        # real Lua VM against WoW API stubs,
-                                       # in .toc order, plus layout assertions
+                                       # in .toc order: layout assertions plus
+                                       # robustness/lifecycle scenarios (stale
+                                       # forces, ambiguous dungeon, boss
+                                       # matching, route history, /reload)
 node tools/regen_season.js [MDT_DIR] [SEASON_FILE]
                                        # regenerate SeasonData.lua from MDT's
                                        # static data (once per M+ season);

@@ -13,6 +13,10 @@ RP.translations.ruRU = {
   ["%.1f%% MISSING"] = "−%.1f%% недобрано",
   ["%.1f%% behind"] = "%.1f%% позади",
   ["+%.1f%% ahead"] = "+%.1f%% впереди",
+  -- Route deviation (RouteProgress). The ahead/behind wording above is kept
+  -- for the time-based benchmark pace (reserved, spec 4.1.5).
+  ["%.1f%% under plan"] = "%.1f%% ниже плана",
+  ["+%.1f%% over plan"] = "+%.1f%% сверх плана",
   ["on plan"] = "по плану",
   ["%s over"] = "перебор %s",
   ["Prediction"] = "Прогноз",
@@ -46,6 +50,9 @@ RP.translations.ruRU = {
   ["Reset position"] = "Сбросить позицию",
   ["Close"] = "Закрыть",
   ["No dungeon detected."] = "Подземелье не определено.",
+  ["Dungeon detection ambiguous."] = "Не удалось однозначно определить подземелье.",
+  ["Run history"] = "История забегов",
+  ["No runs in history."] = "История забегов пуста.",
   ["no active run"] = "нет активного забега",
   ["dungeon=%s route=%s kills=%d/%d offset=%s current=%d"] = "подземелье=%s маршрут=%s убито=%d/%d смещение=%s текущий пул=%d",
 }

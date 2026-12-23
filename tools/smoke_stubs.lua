@@ -130,6 +130,10 @@ __zoneID = nil
 __areaName = "Smokehold"
 __inInstance = false
 __challenge = false
+__worldElapsed = nil
+-- Controllable scenario criteria: set criteria to a criteria table, or flip
+-- available off to simulate the Midnight API being gone/secret.
+__scenario = { available = true, criteria = nil }
 
 function GetLocale() return "ruRU" end
 function GetSubZoneText() return "" end
@@ -169,6 +173,18 @@ C_ChallengeMode = {
   GetActiveChallengeMapID = function() return __challenge and 9999 or nil end,
   GetMapUIInfo = function() return nil end,
 }
+C_ScenarioInfo = {
+  GetScenarioStepInfo = function()
+    if not __scenario.available then error("scenario unavailable") end
+    return __scenario.criteria
+  end,
+  GetCriteriaInfo = function(i)
+    if not __scenario.available then error("scenario unavailable") end
+    local c = __scenario.criteria
+    return c and c[i]
+  end,
+}
+function GetWorldElapsedTime() return true, 0, __worldElapsed end
 C_Map = {
   GetBestMapForUnit = function() return __zoneID end,
   GetAreaInfo = function() return __areaName end,
@@ -251,6 +267,23 @@ function __smoke()
   -- 0% state: the fill must stay hidden (no stray gold strip)
   check(barFill.__shown == false, "fill hidden at 0% progress")
 
+  -- Scenario API gone mid-run: the last confirmed forces must be kept and
+  -- marked stale, never reset to 0 (spec 4.1.2)
+  local Tracker = __RP.Tracker
+  __scenario.criteria = { [1] = { isWeightedProgress = true, quantityString = "100/568", totalQuantity = 568 } }
+  Tracker:ReadScenario()
+  check(Tracker.kills == 100 and Tracker.killsTotal == 568, "fresh scenario forces read")
+  check(Tracker.forcesStale == false, "forces fresh after a readable read")
+  __scenario.available = false
+  Tracker:ReadScenario()
+  check(Tracker.kills == 100, "stale keeps the last confirmed forces")
+  check(Tracker.forcesStale == true, "forces marked stale while the API is unreadable")
+  local runNow = Tracker:Run()
+  check(runNow and runNow.lastKills == 100, "confirmed forces persisted on the run")
+  __scenario.available = true
+  __scenario.criteria = nil
+  Tracker.kills = 0 -- neutral state for the checks below
+
   -- half progress: the fill appears
   local total = __RP.Tracker.killsTotal > 0 and __RP.Tracker.killsTotal or __RP.Tracker.plan.total
   __RP.Tracker.kills = math.floor(total / 2)
@@ -288,6 +321,123 @@ function __smoke()
       string.format("icon gap %d too small: %.1f px", i, uniq[i] - uniq[i - 1]))
   end
   __RP.HUD.BossMarkers:HideAll()
+
+  ------------------------------------------------------------------------
+  -- Boss identification: strict matching only (spec 4.1.3)
+  ------------------------------------------------------------------------
+  Tracker:OnBossKill(1234, "King Rastakhan")
+  check(Tracker:IsBossKilled({ encounterID = 1234 }) == true, "encounterID confirms the kill")
+  check(Tracker:IsBossKilled({ name = "King Rastakhan" }) == true, "exact name confirms the kill")
+  check(Tracker:IsBossKilled({ name = "  king RASTAKHAN  " }) == true, "name is trimmed and lowercased")
+  check(Tracker:IsBossKilled({ name = "Rastakhan" }) == false, "shorter substring must not confirm a kill")
+  check(Tracker:IsBossKilled({ name = "King Rastakhan the Third" }) == false, "longer substring must not confirm a kill")
+  __RP.Data.BossAliases[11] = { ["rastakhan"] = { "king rastakhan" } }
+  check(Tracker:IsBossKilled({ name = "Rastakhan" }) == true, "alias table confirms the kill")
+  __RP.Data.BossAliases[11] = nil
+  check(Tracker:IsBossKilled({ name = "Rastakhan" }) == false, "without the alias the kill stays unconfirmed")
+
+  ------------------------------------------------------------------------
+  -- Zero-forces pull with several bosses: done only when every boss died
+  -- (spec 4.1.6: нулевые силы в пулле, несколько боссов в одном пулле)
+  ------------------------------------------------------------------------
+  local savedPlan = Tracker.plan
+  Tracker.plan = {
+    count = 2, forces = { 0, 10 }, cum = { 0, 10 }, total = 10,
+    bosses = { { { name = "Boss A" }, { name = "Boss B" } }, {} },
+  }
+  Tracker.killsTotal = 10
+  Tracker.kills = 0
+  Tracker:Recompute()
+  check(Tracker.status[1] ~= "done", "boss pull not done before the kills")
+  Tracker:OnBossKill(nil, "Boss A")
+  Tracker:Recompute()
+  check(Tracker.status[1] ~= "done", "pull with one boss still alive is not done")
+  Tracker:OnBossKill(nil, "Boss B")
+  Tracker:Recompute()
+  check(Tracker.status[1] == "done", "pull done once every boss of the fight died")
+  Tracker.plan = savedPlan
+  Tracker.killsTotal = 568
+  Tracker.kills = 0
+
+  ------------------------------------------------------------------------
+  -- Route switch (spec 4.1.6: смена маршрута)
+  ------------------------------------------------------------------------
+  local g = _G.MythicDungeonToolsDB.global
+  g.presets[11][2] = { uid = "smoke2", text = "z route", value = { pulls = pulls } }
+  Tracker:PickRoute(2)
+  check(Tracker.preset and Tracker.preset.uid == "smoke2", "second route picked")
+  check(__RP.db.routePick[11] == "smoke2", "route pick persisted")
+  Tracker:PickRoute(1)
+  check(Tracker.preset and Tracker.preset.uid == "smoke", "first route re-picked")
+
+  ------------------------------------------------------------------------
+  -- Ambiguous dungeon: two dungeons share the zone and nothing resolves the
+  -- tie -> unknown, and the previous run state must not leak (spec 4.1.4)
+  ------------------------------------------------------------------------
+  local savedRunRef = Tracker:Run()
+  __RP.Season.dungeons[99] = { mapID = 9998, zones = { zone }, enemies = {} }
+  Tracker:Refresh()
+  check(Tracker.dungeonIdx == nil, "ambiguous detection returns no dungeon")
+  check(Tracker.detectionState == "ambiguous", "detection state reported as ambiguous")
+  check(Tracker:Run() == savedRunRef, "run state untouched while detection is ambiguous")
+  check(__RP.db.lastDungeonIdx == 11, "last known dungeon not overwritten by an ambiguous result")
+  __RP.Season.dungeons[99] = nil
+  Tracker:Refresh()
+  check(Tracker.dungeonIdx == 11, "dungeon detected again after the fake one is removed")
+
+  ------------------------------------------------------------------------
+  -- Key lifecycle: classification, idempotency, /reload, abandonment, trim
+  -- (spec 4.1.1, 4.1.6)
+  ------------------------------------------------------------------------
+  __challenge = true
+  __worldElapsed = 750
+  Tracker:Refresh(true)
+  check(Tracker:Run().challenge == true, "challenge run recorded")
+  Tracker:Run().timeLimit = 1000
+  __dispatch("CHALLENGE_MODE_COMPLETED")
+  local hist = __RP.db.history
+  check(#hist == 1, "completed key recorded once")
+  local rec = hist[1]
+  check(rec and rec.outcome == "+2", "750/1000 classified as +2 (got " .. tostring(rec and rec.outcome) .. ")")
+  check(rec and rec.runId ~= nil and rec.schemaVersion == 1, "record carries runId and schema version")
+  check(rec and rec.dungeonIdx == 11 and rec.mapID == 239, "record carries dungeon identity")
+  __dispatch("CHALLENGE_MODE_COMPLETED")
+  check(#hist == 1, "repeat completion does not duplicate the record")
+
+  -- completion without timer data: recorded as plain "completed"
+  Tracker:Refresh(true)
+  __worldElapsed = 750
+  __dispatch("CHALLENGE_MODE_COMPLETED")
+  check(#hist == 2, "second run recorded")
+  check(hist[2].outcome == "completed",
+    "completion without timer data is not classified (got " .. tostring(hist[2].outcome) .. ")")
+
+  -- /reload: the same SavedVariables survive; a finalized run is never
+  -- recorded twice
+  local histCount = #hist
+  __dispatch("ADDON_LOADED", "RoutePace")
+  check(#__RP.db.history == histCount, "history survives /reload")
+  __dispatch("CHALLENGE_MODE_COMPLETED")
+  check(#__RP.db.history == histCount, "finalized run not re-recorded after /reload")
+
+  -- abandoned key: leaving the instance with an unfinished run records it
+  Tracker:Refresh(true)
+  __worldElapsed = 420
+  __challenge = false
+  __dispatch("PLAYER_ENTERING_WORLD")
+  check(#hist == 3, "abandoned key recorded")
+  check(hist[3].outcome == "abandoned",
+    "unfinished run leaving the key is abandoned (got " .. tostring(hist[3].outcome) .. ")")
+
+  -- trim: the history is capped by settings.historyMax
+  __challenge = true
+  Tracker:Refresh(true)
+  __challenge = false
+  __dispatch("CHALLENGE_MODE_COMPLETED")
+  __RP.settings.historyMax = 2
+  __RP.RunHistory:Trim()
+  check(#hist == 2, "history trimmed to historyMax")
+  __RP.settings.historyMax = 200
 
   -- leaving to the world: back to test mode without errors
   __setZone(nil)

@@ -49,9 +49,14 @@ local defaults = {
     lines = { bar = true, plan = true, timer = true, predict = true },
     point = "RIGHT", relPoint = "RIGHT", x = -24, y = 140,
     minimapAngle = 225,  -- position of the minimap button, degrees
+    historyMax = 200,     -- run history cap (oldest entries trimmed first)
+    bonusThresholds = { 0.6, 0.8 }, -- finish-time shares of +3 / +2
   },
   routePick = {},  -- [dungeonIdx] = preset uid chosen over MDT's current selection
   run = nil,       -- live progress, survives /reload
+  history = {},    -- finalized key runs (append-only ledger, spec 4.1.1)
+  runSeq = 0,      -- sequence for runId generation
+  schemaVersion = 1,
 }
 
 local function applyDefaults(target, source)
@@ -167,6 +172,8 @@ SlashCmdList.ROUTEPACE = function(msg)
     if RP.OpenSettings then RP:OpenSettings() end
   elseif cmd == "status" then
     Tracker:PrintStatus()
+  elseif cmd == "history" then
+    RP.RunHistory:PrintRecent()
   else
     RP:Print(L["Commands:"])
     print("  /rp - " .. L["Toggle the progress HUD"])
@@ -177,6 +184,7 @@ SlashCmdList.ROUTEPACE = function(msg)
     print("  /rp lock | unlock - lock the HUD (click-through) or unlock it")
     print("  /rp scale <0.5..2> - HUD scale")
     print("  /rp status - print live tracking state")
+    print("  /rp history - list recently finalized key runs")
     print("  " .. L["Drag the HUD with the left button; right-click opens settings."])
   end
 end

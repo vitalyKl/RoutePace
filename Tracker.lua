@@ -27,8 +27,10 @@ Tracker.planBefore = 0   -- planned forces before the current pull
 Tracker.planAfter = 0    -- planned forces after the current pull
 Tracker.inCombat = false
 Tracker.dungeonIdx = nil
+Tracker.detectionState = nil -- Data:DetectEx state: "ok" | "ambiguous" | "none"
 Tracker.preset = nil
 Tracker.plan = nil       -- Data:Plan result of the followed route
+Tracker.forcesStale = false  -- true while the scenario forces could not be read
 
 local function now() return GetServerTime and GetServerTime() or time() end
 
@@ -54,8 +56,13 @@ local function newRun(dungeonIdx, preset, challenge)
     manualDone = {},
     manualOpen = {},
     killed = {},        -- [encounterID] = true
-    killedNames = {},   -- [lowercase name] = true
+    killedNames = {},   -- [normalized name] = true
     bossPullDone = {},  -- [pullIdx] = true (kill that matched no boss by name)
+    keyLevel = nil,     -- keystone level captured at run start, when readable
+    lastKills = nil,    -- last confirmed forces, kept while the API is stale
+    lastKillsTotal = nil,
+    runId = nil,        -- stable id, assigned when the run is finalized
+    finalized = false,
     startServer = challenge and now() or nil,
     finished = false,
   }
@@ -71,29 +78,46 @@ end
 ------------------------------------------------------------------------
 function Tracker:Refresh(forceNewRun)
   if not RP.db then return end
-  self.dungeonIdx = Data:Detect()
-  if self.dungeonIdx and RP.db then RP.db.lastDungeonIdx = self.dungeonIdx end
-  local dungeonIdx = self.dungeonIdx
+  local idx, state = Data:DetectEx()
+  self.dungeonIdx = idx
+  self.detectionState = state
+  if idx and RP.db then RP.db.lastDungeonIdx = idx end
+  local dungeonIdx = idx
   local preset = dungeonIdx and Data:SelectedPreset(dungeonIdx)
   local plan = (dungeonIdx and preset) and Data:Plan(dungeonIdx, preset) or nil
   self.preset = preset
   self.plan = plan
 
   if not dungeonIdx then
+    -- Unknown or ambiguous location: never carry forces or route state over
+    -- from a previous run (spec 4.1.2 / 4.1.4).
+    self.kills = 0
+    self.killsTotal = 0
+    self.forcesStale = false
     self:Update()
     return
   end
 
   local run = RP.db.run
   local challenge = inChallenge()
+  -- A key run that ended while we were not watching (completed, or the group
+  -- left the instance) is recorded in the history before its state is dropped.
+  if run and run.challenge and not run.finalized and (run.finished or not challenge) then
+    RP.RunHistory:Finalize(run, run.finished and "completed" or "abandoned")
+  end
   local reusable = run and not forceNewRun
     and run.dungeonIdx == dungeonIdx
     and run.challenge == challenge
     and (now() - (run.updated or 0)) < 4 * 3600
   if not reusable then
     RP.db.run = newRun(dungeonIdx, preset, challenge)
+    run = RP.db.run
   end
-  if challenge and not RP.db.run.startServer then RP.db.run.startServer = now() end
+  if challenge and not run.startServer then run.startServer = now() end
+  if challenge and not run.keyLevel then
+    local lvl = self:KeyLevel()
+    if lvl then run.keyLevel = lvl end
+  end
   self:ReadScenario()
   self:Update()
 end
@@ -153,32 +177,69 @@ function Tracker:ReadScenario()
         if raw then
           self.kills = raw
           self.killsTotal = total or (self.dungeonIdx and Data:TotalForces(self.dungeonIdx)) or 0
+          if run then
+            run.lastKills = self.kills
+            run.lastKillsTotal = self.killsTotal
+          end
           found = true
         end
       elseif run and info.completed and type(info.description) == "string" and not RP.issecret(info.description) then
-        run.killedNames[string.lower(info.description)] = true
+        local n = self:NormalizeName(info.description)
+        if n then run.killedNames[n] = true end
       end
     end
   end
-  if not found then
+  if found then
+    self.forcesStale = false
+  elseif not self.dungeonIdx then
+    -- Outside any dungeon: clean slate.
     self.kills = 0
-    self.killsTotal = self.dungeonIdx and Data:TotalForces(self.dungeonIdx) or 0
+    self.killsTotal = 0
+    self.forcesStale = false
+  else
+    -- The scenario is unreadable right now (API gone, values secret, criteria
+    -- not published yet). Keep the last confirmed forces and mark them stale;
+    -- never reset progress to 0 just because a value is missing (spec 4.1.2).
+    if run and run.lastKills then
+      self.kills = run.lastKills
+      self.killsTotal = run.lastKillsTotal or self.killsTotal
+    end
+    if self.killsTotal == 0 then
+      self.killsTotal = Data:TotalForces(self.dungeonIdx) or 0
+    end
+    self.forcesStale = true
   end
 end
 
 ------------------------------------------------------------------------
 -- Boss kills
 ------------------------------------------------------------------------
+-- The key every stored boss name uses: trimmed, lowercased. Both the event
+-- side (ENCOUNTER_END, scenario criteria) and the plan side (SeasonData) go
+-- through it, so names match exactly without fuzzy tricks.
+function Tracker:NormalizeName(name)
+  if type(name) ~= "string" then return nil end
+  local n = string.match(name, "^%s*(.-)%s*$")
+  if not n or n == "" then return nil end
+  return string.lower(n)
+end
+
+-- Kill state of a boss (spec 4.1.3), strictest match first:
+--   1. exact encounterID;
+--   2. exact normalized name;
+--   3. the explicit alias table for this dungeon (Data.BossAliases).
+-- Substring matching is deliberately gone: a partial name must never confirm
+-- a kill on its own. Unmatched kills stay unconfirmed until corrected.
 function Tracker:IsBossKilled(boss)
   local run = self:Run()
-  if not run then return false end
+  if not run or type(boss) ~= "table" then return false end
   if boss.encounterID and run.killed[boss.encounterID] then return true end
-  local name = type(boss.name) == "string" and string.lower(boss.name) or nil
+  local name = self:NormalizeName(boss.name)
   if not name then return false end
-  for killed in pairs(run.killedNames) do
-    if killed == name or string.find(killed, name, 1, true) or string.find(name, killed, 1, true) then
-      return true
-    end
+  if run.killedNames[name] then return true end
+  for _, alt in ipairs(Data:GetBossAliases(self.dungeonIdx, name)) do
+    local a = self:NormalizeName(alt)
+    if a and run.killedNames[a] then return true end
   end
   return false
 end
@@ -187,8 +248,8 @@ function Tracker:OnBossKill(encounterID, encounterName)
   local run = self:Run()
   if not run then return end
   if RP.issecret(encounterID) then encounterID = nil end
-  local name = type(encounterName) == "string" and not RP.issecret(encounterName)
-    and string.lower(encounterName) or nil
+  if RP.issecret(encounterName) then encounterName = nil end
+  local name = self:NormalizeName(encounterName)
   if encounterID then run.killed[encounterID] = true end
   if name then run.killedNames[name] = true end
   table.wipe(run.manualOpen)
@@ -390,6 +451,15 @@ end
 ------------------------------------------------------------------------
 -- Timer (built-in API)
 ------------------------------------------------------------------------
+-- Keystone level when readable (nil when secret or unavailable).
+function Tracker:KeyLevel()
+  local ok, info = pcall(C_ChallengeMode.GetActiveKeystoneInfo)
+  if not ok or info == nil then return nil end
+  if type(info) == "table" then info = info.keystoneLevel or info.level end
+  if type(info) == "number" and info > 0 and not RP.issecret(info) then return info end
+  return nil
+end
+
 function Tracker:Elapsed()
   local run = self:Run()
   if not run or not run.challenge then return nil end
@@ -451,7 +521,12 @@ end)
 
 RP:RegisterEvent("CHALLENGE_MODE_COMPLETED", function()
   local run = Tracker:Run()
-  if run then run.finished = true end
+  if run then
+    run.finished = true
+    -- Record the run once; the finalized flag makes repeat events and the
+    -- Refresh cleanup idempotent.
+    RP.RunHistory:Finalize(run, "completed")
+  end
   Tracker:Update()
 end)
 

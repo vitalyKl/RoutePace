@@ -38,8 +38,9 @@ function runChunk(file, argGlobals) {
   for (const g of argGlobals || []) {
     lua.lua_getglobal(L, to_luastring(g));
   }
-  lua.lua_pcall(L, (argGlobals || []).length, 0, 0);
-  if (lua.lua_status(L) !== lua.LUA_OK) {
+  // Use pcall's own return value (see the scenario call below).
+  const rc = lua.lua_pcall(L, (argGlobals || []).length, 0, 0);
+  if (rc !== lua.LUA_OK) {
     const err = safeStr(-1);
     lua.lua_pop(L, 1);
     throw new Error('run ' + path.basename(file) + ': ' + err);
@@ -66,9 +67,13 @@ console.log('loaded ' + files.length + ' files: ' + files.join(', '));
 
 // 3. run the scenario
 lua.lua_getglobal(L, to_luastring('__smoke'));
-lua.lua_pcall(L, 0, 2, 0);
-if (lua.lua_status(L) !== lua.LUA_OK) {
-  console.error('SMOKE CRASH: ' + safeStr(-1));
+// Use pcall's own return value: lua_status after a failed pcall is not
+// reliable on every fengari build.
+const rc = lua.lua_pcall(L, 0, 2, 0);
+if (rc !== lua.LUA_OK) {
+  const err = safeStr(-1);
+  lua.lua_pop(L, 1);
+  console.error('SMOKE CRASH: ' + err);
   process.exit(1);
 }
 const failCount = lua.lua_tonumber(L, -1);

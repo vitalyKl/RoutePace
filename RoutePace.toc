@@ -16,6 +16,7 @@ SeasonData.lua
 Locales.lua
 Core.lua
 Data.lua
+RunHistory.lua
 Tracker.lua
 HUD\HUD.lua
 HUD\Bar.lua
