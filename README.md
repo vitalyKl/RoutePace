@@ -1,0 +1,91 @@
+# RoutePace
+
+In-run Mythic+ HUD for World of Warcraft (retail): how many percent of the
+dungeon's enemy forces you have killed, whether you are ahead of or behind
+the route, the key timer and a linear finish prediction — all drawn on one
+movable frame during the run.
+
+Route data is read from [MythicDungeonTools](https://www.curseforge.com/wow/addons/mythic-dungeon-tools)
+presets if MDT is installed (`## OptionalDeps`); everything else (kill
+progress, boss kills, key timer) uses Blizzard's built-in APIs only, so the
+addon works standalone as well.
+
+## Features
+
+- **Kill bar** with a linear 0–100% axis: fill coloured by pace state
+  (ahead / on plan / behind), a big progress marker and dark backplate.
+- **Boss milestones** on the bar: real creature portraits
+  (`CreatureDisplayInfoID` from the season snapshot), kill-state tint
+  (green = killed, amber = current pull, grey = upcoming) and the planned
+  percent under each icon. Back-to-back fights never overlap: icons are
+  pushed apart by one ring width while keeping their true percent labels.
+- **Plan line**: mobs killed % | plan now % | ahead/behind or "after this
+  pull".
+- **Timer line**: elapsed / limit, +2/+3 chest deadlines, over-time badge.
+- **Prediction line**: linear finish estimate, coloured by margin.
+- **Settings panel** (right-click the HUD, `/rp config` or the minimap
+  button's right click): show/hide, scale, opacity, click-through lock,
+  per-line visibility, MDT route picker, position reset.
+- Drag the HUD with the left button; position is saved per account.
+- Test mode outside dungeons renders a sample +15 run so the layout can be
+  checked anywhere; inside an instance it never shows the sample.
+- ruRU localization; the translation framework accepts any locale.
+
+## Commands
+
+| Command | Action |
+| --- | --- |
+| `/rp` | toggle the HUD |
+| `/rp config` | open settings |
+| `/rp next` / `/rp prev` | manual pull correction |
+| `/rp reset` | reset live progress |
+| `/rp routes` / `/rp route <n>` | list / pick the MDT route |
+| `/rp lock` / `/rp unlock` | click-through lock |
+| `/rp scale <0.5..2>` | HUD scale |
+| `/rp status` | print live tracking state |
+
+## Layout
+
+```
+RoutePace.toc        load order
+Core.lua             namespace, event bus, saved variables, slash commands
+Locales.lua          ruRU strings + locale framework
+Data.lua             season snapshot + MDT preset/plan access, dungeon detect
+Tracker.lua          live progress: scenario forces, boss kills, timer, prediction
+SeasonData.lua       generated season snapshot (see tools/regen_season.js)
+Minimap.lua          minimap button
+HUD/HUD.lua          HUD coordinator: frame, refresh orchestration, test mode
+HUD/Bar.lua          bar quad: backplate, fill, marker, end ticks
+HUD/BossMarkers.lua  boss portraits / rings / percent labels
+HUD/Text.lua         header and the three text rows
+HUD/Position.lua     dragging, saved position, scale, alpha, lock
+HUD/Settings.lua     settings panel
+textures/            shipped .tga (POT-padded) + source .png
+tools/               dev scripts (node), see below
+```
+
+## Development tools (`tools/`, requires node)
+
+```
+npm install            # luaparse + fengari
+
+node tools/check_lua.js [addonDir]     # Lua 5.1 syntax check of every file
+node tools/smoke.js [addonDir]         # headless run of the whole addon on a
+                                       # real Lua VM against WoW API stubs,
+                                       # in .toc order, plus layout assertions
+node tools/regen_season.js [MDT_DIR] [SEASON_FILE]
+                                       # regenerate SeasonData.lua from MDT's
+                                       # static data (once per M+ season);
+                                       # manual "clones" overrides are kept
+node tools/png2tga.js <in.png> <out.tga> <contentW> <contentH>
+node tools/verify_tga2.js <tgaDir> <pngDir>
+```
+
+Texture notes: WoW only loads power-of-two custom textures, so every canvas
+is padded with transparent pixels to the next POT size and the content stays
+anchored top-left; UV rects in the HUD code are the content's share of the
+padded canvas.
+
+## License
+
+GPL-2.0 — see [LICENSE](LICENSE).

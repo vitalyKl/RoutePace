@@ -1,0 +1,299 @@
+-- Headless smoke test: minimal WoW API stubs, written in pure Lua so the
+-- addon files run on a real Lua VM (fengari) unchanged.
+-- Loaded by tools/smoke.js before any addon file.
+
+-- The shared addon namespace, passed to every addon file as its 2nd vararg
+-- (exactly like the WoW client does), and visible here as a global.
+__ADDON_NAME = "RoutePace"
+__RP = {}
+
+__frames = {}
+__createdTextures = {}
+__runtimeErrors = {}
+__capture = nil
+
+local function newStub(name)
+  local o = {
+    __name = name or "frame",
+    __shown = true,
+    __scripts = {},
+    __events = {},
+    __points = {},
+  }
+  local mt = {}
+  mt.__index = function(_, k) return methods[k] end
+  return setmetatable(o, mt)
+end
+
+methods = {}
+
+function methods.Show(self) self.__shown = true end
+function methods.Hide(self) self.__shown = false end
+function methods.SetShown(self, v) self.__shown = v and true or false end
+function methods.IsShown(self) return self.__shown end
+
+function methods.SetPoint(self, point, rel, relPoint, x, y)
+  local entry = { point = point, rel = rel, relPoint = relPoint, x = x, y = y }
+  table.insert(self.__points, entry)
+  self.__point = entry
+end
+function methods.ClearAllPoints(self) self.__point = nil end
+function methods.GetPoint(self)
+  local p = self.__point
+  if not p then return "RIGHT", nil, "RIGHT", -24, 140 end
+  return p.point, p.rel, p.relPoint, p.x, p.y
+end
+
+function methods.SetScript(self, name, fn) self.__scripts[name] = fn end
+function methods.GetScript(self, name) return self.__scripts[name] end
+function methods.RegisterEvent(self, ev) self.__events[ev] = true end
+
+function methods.CreateTexture(self)
+  local t = newStub("texture")
+  table.insert(__createdTextures, t)
+  if __capture then table.insert(__capture, t) end
+  return t
+end
+function methods.CreateFontString(self)
+  return newStub("fontstring")
+end
+
+function methods.SetSize(self, w, h) self.__w, self.__h = w, h end
+function methods.SetAllPoints(self, rel) if rel then self.__point = { point = "ALL", rel = rel } end end
+function methods.SetScale(self, v) self.__scale = v end
+function methods.SetAlpha(self, v) self.__alpha = v end
+function methods.EnableMouse(self, v) self.__mouse = v end
+function methods.SetMovable(self, v) self.__movable = v end
+function methods.RegisterForDrag() end
+function methods.RegisterForClicks() end
+function methods.SetFrameStrata() end
+function methods.SetFrameLevel() end
+function methods.SetFixedFrameStrata() end
+function methods.SetFixedFrameLevel() end
+function methods.StartMoving() end
+function methods.StopMovingOrSizing() end
+function methods.SetHighlightTexture() end
+function methods.LockHighlight() end
+function methods.UnlockHighlight() end
+function methods.GetWidth(self) return 300 end
+function methods.GetHeight(self) return 300 end
+function methods.GetCenter(self) return 150, 150 end
+function methods.GetEffectiveScale(self) return 1 end
+
+function methods.SetMinMaxValues(self, a, b) self.__min, self.__max = a, b end
+function methods.SetValueStep(self, v) self.__step = v end
+function methods.SetValue(self, v) self.__value = v end
+function methods.SetChecked(self, v) self.__checked = v end
+function methods.GetChecked(self) return self.__checked end
+
+function methods.SetText(self, t) self.__text = t end
+function methods.SetJustifyH() end
+function methods.SetWordWrap() end
+function methods.SetTextColor() end
+function methods.SetShadowOffset() end
+function methods.SetShadowColor() end
+function methods.SetTexture() end
+function methods.SetTexCoord() end
+function methods.SetColorTexture() end
+function methods.SetVertexColor() end
+function methods.SetOwner() end
+
+function CreateFrame(frameType, name, parent, template)
+  local f = newStub(name or frameType)
+  table.insert(__frames, f)
+  return f
+end
+
+-- Dispatch a game event to every frame that registered it.
+function __dispatch(event, ...)
+  for _, f in ipairs(__frames) do
+    if f.__events[event] and f.__scripts.OnEvent then
+      local ok, err = pcall(f.__scripts.OnEvent, f, event, ...)
+      if not ok then
+        table.insert(__runtimeErrors, event .. ": " .. tostring(err))
+      end
+    end
+  end
+end
+
+function __errorCount()
+  return #__runtimeErrors
+end
+
+------------------------------------------------------------------------
+-- Global WoW API stubs
+------------------------------------------------------------------------
+UIParent = newStub("UIParent")
+Minimap = newStub("Minimap")
+
+__zoneID = nil
+__areaName = "Smokehold"
+__inInstance = false
+__challenge = false
+
+function GetLocale() return "ruRU" end
+function GetSubZoneText() return "" end
+function IsInInstance() return __inInstance, __inInstance and "party" or nil end
+function time() return 1000000 end
+function GetServerTime() return 1000000 end
+function SetPortraitTextureFromCreatureDisplayID(t, id) t.__portrait = id return true end
+function strtrim(s) return (string.match(s, "^%s*(.-)%s*$")) end
+
+function CopyTable(t)
+  if type(t) ~= "table" then return t end
+  local c = {}
+  for k, v in pairs(t) do c[k] = CopyTable(v) end
+  return c
+end
+
+table.wipe = function(t)
+  for k in pairs(t) do t[k] = nil end
+end
+
+local printed = {}
+function print(...)
+  local parts = {}
+  for i = 1, select("#", ...) do parts[i] = tostring(select(i, ...)) end
+  table.insert(printed, table.concat(parts, "  "))
+end
+
+function geterrorhandler()
+  return function(err) table.insert(__runtimeErrors, tostring(err)) end
+end
+
+C_Timer = { After = function(_, fn) fn() end }
+C_AddOns = { GetAddOnMetadata = function() return "9.9.9" end }
+C_ChallengeMode = {
+  IsChallengeModeActive = function() return __challenge end,
+  GetActiveKeystoneInfo = function() return nil end,
+  GetActiveChallengeMapID = function() return __challenge and 9999 or nil end,
+  GetMapUIInfo = function() return nil end,
+}
+C_Map = {
+  GetBestMapForUnit = function() return __zoneID end,
+  GetAreaInfo = function() return __areaName end,
+  GetMapInfo = function() return nil end,
+}
+SlashCmdList = {}
+
+function __setZone(z) __zoneID = z end
+
+------------------------------------------------------------------------
+-- The smoke scenario
+------------------------------------------------------------------------
+function __smoke()
+  local fails = {}
+  local function check(cond, msg)
+    if not cond then table.insert(fails, msg) end
+  end
+
+  -- first login: DB ready, HUD built, test mode outside instances
+  __capture = {}
+  __dispatch("ADDON_LOADED", "RoutePace")
+  check(__RP ~= nil and __RP.db ~= nil, "db ready")
+  local frame = __RP.HUD and __RP.HUD.frame
+  check(frame ~= nil, "HUD frame created")
+  check(frame and frame:IsShown(), "HUD shown by default")
+
+  -- the fill is the bar texture with the window height (~12.88 px)
+  local barFill
+  for _, t in ipairs(__createdTextures) do
+    if t.__h and math.abs(t.__h - 67 / 208 * 40) < 0.5 then barFill = t end
+  end
+  check(barFill ~= nil, "bar fill texture found")
+
+  __dispatch("PLAYER_LOGIN")
+  check(#__runtimeErrors == 0, "no errors on login: " .. table.concat(__runtimeErrors, " | "))
+
+  -- fake MDT route with the first bosses of dungeon 11, back to back
+  local d = __RP.Season and __RP.Season.dungeons and __RP.Season.dungeons[11]
+  check(d ~= nil, "season dungeon 11 present")
+  if not d then return #fails, table.concat(fails, "; ") end
+  local bossIdx = {}
+  for i, e in pairs(d.enemies) do
+    if type(e) == "table" and e.isBoss then bossIdx[#bossIdx + 1] = i end
+  end
+  table.sort(bossIdx)
+  check(#bossIdx >= 3, "at least 3 bosses in season data")
+  local pulls = {}
+  for k = 1, math.min(3, #bossIdx) do
+    pulls[k] = { [bossIdx[k]] = { 1 } }
+  end
+  _G.MythicDungeonToolsDB = {
+    global = {
+      presets = { [11] = { [1] = { uid = "smoke", text = "smoke route", value = { pulls = pulls } } } },
+      currentPreset = { [11] = 1 },
+    },
+  }
+
+  -- pick a zone unique to dungeon 11 so detection is unambiguous
+  local zone
+  for _, z in ipairs(d.zones or {}) do
+    local unique = true
+    for idx, other in pairs(__RP.Season.dungeons) do
+      if idx ~= 11 and type(other) == "table" and other.zones then
+        for _, zz in ipairs(other.zones) do
+          if zz == z then unique = false break end
+        end
+      end
+      if not unique then break end
+    end
+    if unique then zone = z break end
+  end
+  check(zone ~= nil, "unique zone found for dungeon 11")
+  __setZone(zone)
+
+  __RP.Tracker:Refresh(true)
+  check(__RP.Tracker.dungeonIdx == 11, "dungeon detected (got " .. tostring(__RP.Tracker.dungeonIdx) .. ")")
+  check(__RP.Tracker.plan ~= nil, "plan built from fake MDT route")
+  check(#__runtimeErrors == 0, "no errors entering dungeon: " .. table.concat(__runtimeErrors, " | "))
+
+  -- 0% state: the fill must stay hidden (no stray gold strip)
+  check(barFill.__shown == false, "fill hidden at 0% progress")
+
+  -- half progress: the fill appears
+  local total = __RP.Tracker.killsTotal > 0 and __RP.Tracker.killsTotal or __RP.Tracker.plan.total
+  __RP.Tracker.kills = math.floor(total / 2)
+  __RP.Tracker:Update()
+  check(barFill.__shown == true, "fill shown at 50% progress")
+  check(#__runtimeErrors == 0, "no errors at 50%: " .. table.concat(__runtimeErrors, " | "))
+
+  -- back-to-back bosses: icons must not overlap
+  for _, t in ipairs(__createdTextures) do
+    t.__points = {}
+    t.__point = nil
+  end
+  local plan = {
+    count = 3, forces = { 1, 1, 98 }, cum = { 1, 2, 100 }, total = 100,
+    bosses = { { { name = "Alpha" } }, { { name = "Beta" } }, { { name = "Gamma" } } },
+  }
+  __RP.HUD.BossMarkers:Render(plan, 100, true)
+  local xs = {}
+  for _, t in ipairs(__createdTextures) do
+    for _, p in ipairs(t.__points) do
+      if p.point == "CENTER" and p.x then xs[#xs + 1] = p.x end
+    end
+  end
+  table.sort(xs)
+  check(#xs >= 6, "boss icon anchors recorded (got " .. #xs .. ")")
+  local uniq, prev = {}, nil
+  for _, x in ipairs(xs) do
+    if not prev or math.abs(x - prev) > 0.001 then
+      uniq[#uniq + 1] = x
+      prev = x
+    end
+  end
+  for i = 2, #uniq do
+    check(uniq[i] - uniq[i - 1] >= 43.99,
+      string.format("icon gap %d too small: %.1f px", i, uniq[i] - uniq[i - 1]))
+  end
+  __RP.HUD.BossMarkers:HideAll()
+
+  -- leaving to the world: back to test mode without errors
+  __setZone(nil)
+  __RP.Tracker:Refresh(true)
+  check(barFill.__shown == true, "test mode shows sample fill again")
+  check(#__runtimeErrors == 0, "no errors after leaving: " .. table.concat(__runtimeErrors, " | "))
+
+  return #fails, table.concat(fails, "; ")
+end

@@ -1,0 +1,26 @@
+## Interface: 120105, 120100
+## Title: |cff3ddc97Route|rPace
+## Notes: In-run HUD: mobs killed %, ahead / behind the route in %, key timer and finish prediction. Uses Blizzard APIs plus MDT route data.
+## Notes-ruRU: HUD во время забега: % убитых мобов, отставание/опережение от маршрута в %, таймер ключа и прогноз времени. Использует API Blizzard и маршруты MDT.
+## Author: vtlyk
+## Version: 1.0.0
+## IconTexture: Interface\AddOns\RoutePace\ico.jpeg
+## SavedVariables: RoutePaceDB
+## OptionalDeps: MythicDungeonTools
+## AddonCompartmentFunc: RoutePace_OnCompartmentClick
+## Category-enUS: Mythic+ Dungeons
+## Category-ruRU: Мифик+ подземелья
+## X-License: GPL-2.0
+
+SeasonData.lua
+Locales.lua
+Core.lua
+Data.lua
+Tracker.lua
+HUD\HUD.lua
+HUD\Bar.lua
+HUD\BossMarkers.lua
+HUD\Text.lua
+HUD\Position.lua
+HUD\Settings.lua
+Minimap.lua
