@@ -68,6 +68,7 @@ addon works standalone as well.
 
 ```
 RoutePace.toc        load order
+CHANGELOG.md         notable changes per version
 Core.lua             namespace, event bus, saved variables, slash commands
 Locales.lua          ruRU strings + locale framework
 Data.lua             season snapshot + MDT preset/plan access, dungeon detect
