@@ -106,9 +106,10 @@ node tools/regen_season.js [MDT_DIR] [SEASON_FILE]
                                        # manual "clones" overrides are kept
 node tools/build_benchmark.js --records <analyzer/out/records> \
     --savedvars <RoutePace.lua>        # build BenchmarkData.lua pace curves
-                                       # (+3/+2/+1) from analyzer records and
-                                       # the run history; run after collecting
-                                       # combat logs
+                                       # (slow-tail P10 +3/+2/+1, monotonic,
+                                       # with sample stats) from analyzer
+                                       # records and the run history; run
+                                       # after collecting combat logs
 node tools/png2tga.js <in.png> <out.tga> <contentW> <contentH>
 node tools/verify_tga2.js <tgaDir> <pngDir>
 ```
@@ -126,10 +127,14 @@ node src/cli.js parse --logs <WoWCombatLog*.txt|dir> \
 ```
 
 It matches log segments against the addon's run history, attributes enemy
-deaths to forces using SeasonData.lua, and writes normalized JSON records for
-the future benchmark builder (stage 2). Collected records feed
-`tools/build_benchmark.js`, which generates the +3/+2/+1 pace curves the HUD
-shows as "ahead/behind" during a key. Details and known limitations:
+deaths to forces using SeasonData.lua, and writes normalized JSON records.
+Collected records feed `tools/build_benchmark.js` (stage 2), which generates
+the slow-tail (+3/+2/+1) pace curves with sample stats the HUD shows as
+"ahead/behind" during a key. `node src/cli.js lust-review` (stage 4)
+reconciles the stored Bloodlust plans against the logged casts - purely
+informational. `node src/cli.js wcl-fetch` (stage 5) optionally pulls public
+Warcraft Logs reports to extend the sample (OAuth credentials required,
+separate provenance-tagged output). Details and known limitations:
 [analyzer/README.md](analyzer/README.md).
 
 Texture notes: WoW only loads power-of-two custom textures, so every canvas
