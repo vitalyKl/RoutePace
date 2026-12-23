@@ -1,10 +1,10 @@
 # RoutePace combat-log analyzer (external, Node.js)
 
-Stages 1, 2 and 4 of the development spec: turns raw `WoWCombatLog*.txt`
+Stages 1, 2, 4 and 5 of the development spec: turns raw `WoWCombatLog*.txt`
 segments into normalized run records that the in-game addon may never produce
 itself (the Midnight API forbids reading files or the combat log from inside
 the addon), builds the pace benchmarks from them, and reconciles Bloodlust
-plans against logged casts. Everything here runs on your PC, outside the game.
+plans against logged casts, and optionally pulls public Warcraft Logs data. Everything here runs on your PC, outside the game.
 
 ## What it does
 
@@ -59,6 +59,39 @@ out/
 ```
 
 Re-running on unchanged logs upserts the same records; nothing is duplicated.
+
+## Warcraft Logs provider (stage 5, optional)
+
+`wcl-fetch` pulls public report data from the Warcraft Logs API to extend
+the benchmark sample beyond your own local logs. It is entirely optional -
+the analyzer and the benchmark builder work without it.
+
+```
+node src/cli.js wcl-fetch --code <report code> [--code <code>...] [--out <dir>] [--force]
+```
+
+- **OAuth 2.0 client credentials**, per the official API docs: credentials
+  come from `WCL_CLIENT_ID`/`WCL_CLIENT_SECRET` or a gitignored
+  `analyzer/wcl-credentials.json` (`--credentials <file>` to point elsewhere).
+  Secrets are never stored in the repository and never sent anywhere except
+  the token endpoint as HTTP basic auth.
+- **Spec fields**: `keystoneBonus`, `keystoneTime`, `countReached`,
+  `countRequired`, `dungeonPulls` are requested by default. If the live
+  schema rejects a field it is dropped and the query retried; the fields
+  that were actually available are recorded per report.
+- **Caching**: one JSON file per report code under `out/wcl-cache` with a
+  24 h TTL, so unchanged reports are not re-downloaded (`--force` to
+  bypass). 429 responses honour `Retry-After` with bounded retries, and
+  requests are spaced by a minimum interval.
+- **Provenance**: every normalized record is tagged `source:
+  "warcraftlogs"` and written to its own directory (`out/wcl` by default) -
+  local and external samples are never mixed without an explicit, separate
+  merge. No player or character names are stored (spec 3.3: anonymized
+  aggregates for the benchmark layer).
+- **Tier derivation**: `keystoneBonus` is the primary category signal when
+  present (spec 4.4); without it the tier stays unknown until a time-limit
+  check is available. Local runs keep deriving the tier from
+  `completionTime / timeLimit`.
 
 ## Design decision: Bloodlust is planned from routes, not from logs
 

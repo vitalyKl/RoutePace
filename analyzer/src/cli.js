@@ -1,10 +1,13 @@
 'use strict';
-// RoutePace analyzer CLI (spec stage 1).
+// RoutePace analyzer CLI (spec stages 1, 4 and 5).
 //
 //   node analyzer/src/cli.js parse --logs <file|dir> [options]
 //   node analyzer/src/cli.js lust-review --records <dir> [options]
 //     (stage 4: reconcile stored Bloodlust plans with logged casts;
 //      see analyzer/src/lust-review.js for its options)
+//   node analyzer/src/cli.js wcl-fetch --code <report code> [options]
+//     (stage 5: optional Warcraft Logs provider; needs OAuth client
+//      credentials - see analyzer/src/warcraftlogs-provider.js)
 //
 // Options:
 //   --out <dir>             output directory (default: analyzer/out)
@@ -364,9 +367,17 @@ if (require.main === module) {
     } else if (argv[0] === 'lust-review') {
       const lustReview = require('./lust-review');
       lustReview.main(lustReview.parseLustReviewArgs(argv.slice(1)));
+    } else if (argv[0] === 'wcl-fetch') {
+      // Stage 5 provider; its main is async, so failures are handled here.
+      const wcl = require('./warcraftlogs-provider');
+      wcl.main(wcl.parseWclArgs(argv.slice(1))).catch((e) => {
+        console.error('error: ' + e.message);
+        process.exit(1);
+      });
     } else {
       console.error('usage: node cli.js parse --logs <file|dir> [options]\n'
-        + '       node cli.js lust-review --records <dir> [options]');
+        + '       node cli.js lust-review --records <dir> [options]\n'
+        + '       node cli.js wcl-fetch --code <report code> [options]');
       process.exit(2);
     }
   } catch (e) {

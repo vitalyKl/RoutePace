@@ -2,3 +2,5 @@ tools/node_modules/
 analyzer/out/
 analyzer/node_modules/
 benchmark-aggregate.json
+# Stage 5 provider secrets - never commit these.
+analyzer/wcl-credentials.json
