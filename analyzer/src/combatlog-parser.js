@@ -229,6 +229,15 @@ class CombatLogParser {
       };
     }
 
+    if (event === 'MAP_CHANGE') {
+      // MAP_CHANGE,<zoneId>,"<zoneName>",x,y,z,facing. The first field is a
+      // zone id; matching a segment's zone hints against SeasonData zones is
+      // how the dungeon a log was played in is identified (locale-free).
+      const first = args.length > 0 ? args[0] : null;
+      if (!first || first.number == null) return null;
+      return { ...base, type: 'zone', zoneId: first.number };
+    }
+
     return null;
   }
 }

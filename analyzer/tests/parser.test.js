@@ -33,6 +33,16 @@ test('12.x log format: explicit year and 4-digit fraction', () => {
   assert.strictEqual(events.length, 1);
 });
 
+test('MAP_CHANGE yields a zone hint for dungeon detection', () => {
+  const parser = new CombatLogParser({ tzOffsetMinutes: 0, referenceDate: new Date('2026-12-23T00:00:00Z') });
+  const { events } = parser.parseLines([
+    '12/23/2026 01:34:59.6983  MAP_CHANGE,2433,"Закоулок душегубов",8952.080078,8633.330078,-4629.169922,-5106.250000',
+  ]);
+  assert.strictEqual(events.length, 1);
+  assert.strictEqual(events[0].type, 'zone');
+  assert.strictEqual(events[0].zoneId, 2433);
+});
+
 test('tokenizer keeps quoted names intact', () => {
   const args = tokenize('0xF13  "Zuraal the Ascended"  2825');
   assert.strictEqual(args.length, 3);

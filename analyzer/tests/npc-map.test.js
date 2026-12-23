@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
-const { loadSeason, buildNpcMap, lookup, lookupByNpcId, dungeonBosses } = require('../src/npc-map');
+const { loadSeason, buildNpcMap, lookup, lookupByNpcId, dungeonBosses, detectDungeonFromZones } = require('../src/npc-map');
 
 test('buildNpcMap: forces, duplicates summed and warned, bosses listed', () => {
   // Mixed Lua tables parse as arrays with named properties attached.
@@ -58,6 +58,26 @@ test('lookupByNpcId: exact per-entry forces, unaffected by name duplicates', () 
   assert.strictEqual(lookupByNpcId(map, 5, 999), null); // unknown id
   assert.strictEqual(lookupByNpcId(map, 99, 111), null); // unknown dungeon
   assert.strictEqual(lookupByNpcId(map, 5, null), null);
+});
+
+test('detectDungeonFromZones: unique leader wins; ties and unknown ids give null', () => {
+  const season = {
+    dungeons: {
+      [5]: { mapID: 100, total: 30, zones: [501, 502], subzones: [9001], enemies: {} },
+      [6]: { mapID: 200, total: 20, zones: [502, 503], subzones: [], enemies: {} }, // shares 502
+    },
+  };
+  const map = buildNpcMap(season);
+  // 501 votes only for 5, 502 votes for both -> 5 leads with 2 votes.
+  assert.strictEqual(detectDungeonFromZones(map, [501, 502]), 5);
+  // A single shared hint is a tie.
+  assert.strictEqual(detectDungeonFromZones(map, [502]), null);
+  // Ids matching nothing (raid, hub) do not vote.
+  assert.strictEqual(detectDungeonFromZones(map, [9999]), null);
+  assert.strictEqual(detectDungeonFromZones(map, []), null);
+  // Subzone and mapID hints count as well.
+  assert.strictEqual(detectDungeonFromZones(map, [9001]), 5);
+  assert.strictEqual(detectDungeonFromZones(map, [200]), 6);
 });
 
 test('the real SeasonData.lua loads and carries npc ids', () => {

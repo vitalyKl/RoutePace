@@ -77,7 +77,14 @@ function buildNpcMap(season) {
         }
       }
     }
-    dungeons[idx] = { mapID: d.mapID || null, total: Number(d.total) || 0, byName, byNpcId };
+    dungeons[idx] = {
+      mapID: d.mapID || null,
+      total: Number(d.total) || 0,
+      zones: Array.isArray(d.zones) ? d.zones : [],
+      subzones: Array.isArray(d.subzones) ? d.subzones : [],
+      byName,
+      byNpcId,
+    };
   }
   return { dungeons, warnings };
 }
@@ -96,6 +103,31 @@ function lookupByNpcId(npcMap, dungeonIdx, npcId) {
   return d.byNpcId.get(npcId) || null;
 }
 
+// Identify the dungeon a log was played in from MAP_CHANGE zone hints.
+// Tally zone-id matches per dungeon and require a unique leader: zone ids can
+// be shared between neighbouring dungeons, so a single shared hint is a tie,
+// and ids matching nothing (raids, hubs) simply do not vote.
+function detectDungeonFromZones(npcMap, zoneIds) {
+  const votes = new Map();
+  for (const z of zoneIds) {
+    if (z == null) continue;
+    for (const [idxStr, d] of Object.entries(npcMap.dungeons)) {
+      if (d.zones.includes(z) || d.subzones.includes(z) || d.mapID === z) {
+        const idx = Number(idxStr);
+        votes.set(idx, (votes.get(idx) || 0) + 1);
+      }
+    }
+  }
+  let best = null;
+  let bestN = 0;
+  let tie = false;
+  for (const [idx, n] of votes) {
+    if (n > bestN) { best = idx; bestN = n; tie = false; }
+    else if (n === bestN) { tie = true; }
+  }
+  return tie || best == null ? null : best;
+}
+
 // Boss evidence for the matcher: encounter ids and names of one dungeon.
 function dungeonBosses(npcMap, dungeonIdx) {
   const d = npcMap.dungeons[dungeonIdx];
@@ -107,4 +139,4 @@ function dungeonBosses(npcMap, dungeonIdx) {
   return out;
 }
 
-module.exports = { loadSeason, buildNpcMap, lookup, lookupByNpcId, normalizeName, dungeonBosses };
+module.exports = { loadSeason, buildNpcMap, lookup, lookupByNpcId, normalizeName, dungeonBosses, detectDungeonFromZones };

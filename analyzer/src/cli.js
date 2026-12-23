@@ -22,7 +22,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { LogReader, collectLogFiles } = require('./log-reader');
 const { CombatLogParser, DEFAULT_LUST_SPELLS } = require('./combatlog-parser');
-const { loadSeason, buildNpcMap, lookup, lookupByNpcId } = require('./npc-map');
+const { loadSeason, buildNpcMap, lookup, lookupByNpcId, detectDungeonFromZones } = require('./npc-map');
 const { matchRuns } = require('./run-matcher');
 
 const SCHEMA_VERSION = 1;
@@ -132,7 +132,7 @@ function attributeForces(segment, npcMap, dungeonIdx) {
   };
 }
 
-function buildRecord(segment, attribution, match) {
+function buildRecord(segment, attribution, match, dungeonIdx) {
   return {
     schemaVersion: SCHEMA_VERSION,
     segmentHash: segment.id,
@@ -148,7 +148,7 @@ function buildRecord(segment, attribution, match) {
       score: Number(match.score.toFixed(4)),
       reasons: match.reasons,
     } : null,
-    dungeonIdx: match ? match.run.dungeonIdx : segment.dungeonHint || null,
+    dungeonIdx: dungeonIdx != null ? dungeonIdx : null,
     encounters: segment.events.filter(e => e.type === 'encounter')
       .map(e => ({ t: e.epoch, phase: e.phase, encounterId: e.encounterId, name: e.name })),
     lust: segment.events.filter(e => e.type === 'lust')
@@ -229,9 +229,25 @@ function main(args) {
   const records = [];
   for (const seg of segments) {
     const match = matchBySegment.get(seg.id) || null;
-    const dungeonIdx = match ? match.run.dungeonIdx : args.dungeon;
+    let dungeonIdx = match ? match.run.dungeonIdx : args.dungeon;
+    let zoneDetected = false;
+    if (dungeonIdx == null) {
+      // Fallback: identify the dungeon from MAP_CHANGE zone hints.
+      const zoneIds = [];
+      for (const e of seg.events) if (e.type === 'zone') zoneIds.push(e.zoneId);
+      if (zoneIds.length > 0) {
+        const detected = detectDungeonFromZones(npcMap, zoneIds);
+        if (detected != null) {
+          dungeonIdx = detected;
+          zoneDetected = true;
+        }
+      }
+    }
     const attribution = attributeForces(seg, npcMap, dungeonIdx);
-    const record = buildRecord(seg, attribution, match);
+    const record = buildRecord(seg, attribution, match, dungeonIdx);
+    if (zoneDetected) {
+      record.quality.warnings.push('dungeon detected from MAP_CHANGE zone hints - verify against the report');
+    }
     if (dungeonIdx == null) {
       record.quality.warnings.push('no dungeon context: deaths recorded but forces not attributed');
     }
