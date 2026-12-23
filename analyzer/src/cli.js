@@ -7,6 +7,8 @@
 //   --out <dir>             output directory (default: analyzer/out)
 //   --season <path>         SeasonData.lua (default: ../SeasonData.lua)
 //   --savedvars <path>      RoutePace.lua SavedVariables with the run history
+//                           (current db.history schema, or the legacy single-run
+//                           db.run schema from older client builds)
 //   --tz <offset>           combat log timezone, e.g. +03:00 / +0300 / 180
 //                           (default: system offset, with a warning)
 //   --reference-date <d>    YYYY-MM-DD used for year inference (default: today)
@@ -59,6 +61,33 @@ function parseTz(s) {
   m = /^([+-]?\d+)$/.exec(t);
   if (m) return Number(m[1]);
   throw new Error('cannot parse timezone: ' + s);
+}
+
+// Extracts the run list from a parsed RoutePace SavedVariables DB.
+// Understands both the current schema (db.history) and the legacy
+// pre-history schema (a single db.run object with startServer/updated),
+// which older client builds still carry. Legacy entries are marked
+// legacy:true; they have no outcome, so the benchmark builder skips them.
+function historyFromDb(db) {
+  if (!db || typeof db !== 'object') return [];
+  if (Array.isArray(db.history)) {
+    return db.history.filter(r => r && r.startServer != null);
+  }
+  const r = db.run;
+  if (r && typeof r === 'object' && r.startServer != null) {
+    return [{
+      runId: 'legacy-' + r.startServer,
+      startServer: r.startServer,
+      endServer: r.updated != null && r.updated > r.startServer ? r.updated : null,
+      dungeonIdx: r.dungeonIdx != null ? r.dungeonIdx : null,
+      timeLimit: r.timeLimit != null ? r.timeLimit : null,
+      challenge: !!r.challenge,
+      presetUid: r.presetUid != null ? r.presetUid : null,
+      finished: !!r.finished,
+      legacy: true,
+    }];
+  }
+  return [];
 }
 
 function sha1(s) {
@@ -193,8 +222,10 @@ function main(args) {
     const { roots } = parseLuaFile(fs.readFileSync(args.savedvars, 'utf8'));
     const dbName = Object.keys(roots)[0];
     const db = dbName && roots[dbName];
-    runs = (db && Array.isArray(db.history) ? db.history : [])
-      .filter(r => r && r.startServer != null);
+    runs = historyFromDb(db);
+    if (runs.length > 0 && runs[0].legacy) {
+      warnings.push('saved variables use the legacy single-run schema: matching against the one stored run only');
+    }
     if (runs.length === 0) warnings.push('saved variables contain no finalized runs with a start time');
   } else {
     warnings.push('no --savedvars given: segments will be parsed without run matching');
@@ -331,4 +362,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { main, parseArgs, parseTz, thinTimeline };
+module.exports = { main, parseArgs, parseTz, thinTimeline, historyFromDb };

@@ -15,7 +15,14 @@ addon). Everything here runs on your PC, outside the game.
 3. Matches segments against the RoutePace run history stored in SavedVariables
    (`RoutePace.lua`), using time overlap plus boss evidence. Equal-scoring
    candidates are never auto-merged: they go to a manual review queue.
-4. Writes idempotent JSON records (keyed by a content hash of the source
+   SavedVariables may use the current `history` schema or the legacy
+   single-run `run` schema written by older client builds; the legacy run is
+   matched too, but carries no outcome and is skipped by the benchmark
+   builder.
+4. Segments that match no run still get a dungeon context from MAP_CHANGE
+   zone hints cross-referenced with the SeasonData zones; such detections are
+   flagged for verification in the record's quality warnings.
+5. Writes idempotent JSON records (keyed by a content hash of the source
    segment), an index and a quality report.
 
 ## Usage
@@ -31,7 +38,7 @@ node src/cli.js parse --logs <file|dir> [options]
 | `--savedvars <path>` | RoutePace SavedVariables with the run history |
 | `--tz <offset>` | log timezone, e.g. `+03:00`, `+0300`, `180` (default: system, with a warning) |
 | `--reference-date <date>` | `YYYY-MM-DD` for year inference (default: today) |
-| `--dungeon <idx>` | force dungeon context when history matching is unavailable |
+| `--dungeon <idx>` | force dungeon context (otherwise detected from MAP_CHANGE zone hints when matching is unavailable) |
 | `--lust <ids>` | comma-separated lust spell ids (default: Bloodlust/Heroism/Time Warp/Primal Rage/Fury of the Aspects) |
 | `--slack-min <n>` | run-window slack in minutes (default 30) |
 
