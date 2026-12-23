@@ -49,13 +49,18 @@ Re-running on unchanged logs upserts the same records; nothing is duplicated.
 ## Known limitations (documented, not hidden)
 
 * **Names are localized.** Combat-log death lines carry the client's localized
-  enemy names; the season snapshot is enUS. On other locales unknown names are
-  reported in `report.json` instead of being counted.
-* **The log has no year.** Timestamps are interpreted relative to
-  `--reference-date`; a wrong guess is flagged when timestamps end up in the
-  future.
-* **GUIDs carry no NPC id.** Deaths are attributed by name; duplicate names
-  within one dungeon are summed and warned about.
+  enemy names; the season snapshot is enUS. Modern 12.x logs are attributed by
+  NPC id instead (see below), so this only affects older logs, where unknown
+  names are reported in `report.json` instead of being counted.
+* **NPC ids come from GUIDs when available.** Advanced-log creature GUIDs
+  embed the NPC id (`Creature-0-4243-2813-99583-236085-...`), the
+  locale-independent attribution key. Older logs (hex GUIDs carry no NPC id)
+  fall back to names; within one dungeon duplicate names are summed and warned
+  about.
+* **Timestamps.** 12.x logs carry the year and a 4-digit fraction
+  (`12/23/2026 01:34:59.6983`); older logs carry neither
+  (`12/20 20:00:01.234`) and the year is inferred relative to
+  `--reference-date`, flagged when timestamps end up in the future.
 * **Timezone** must be explicit or the system offset is used with a warning;
   historical DST shifts can misalign timestamps.
 

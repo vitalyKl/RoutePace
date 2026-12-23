@@ -4,13 +4,15 @@ const { parseLuaFile } = require('./lua-data');
 // NPC knowledge for the combat-log parser, built from SeasonData.lua
 // (spec 4.2.3).
 //
-// The GUID in UNIT_DIED carries no NPC id, so deaths are attributed by name.
-// Within one dungeon the name is the stable key: duplicate names are summed
-// (any death of that name is dungeon progress) but recorded as a warning,
-// because per-entry force attribution becomes ambiguous.
+// Advanced-log creature GUIDs embed the NPC id
+// (Creature-0-4243-2813-99583-236085-00012AFB2B), the preferred,
+// locale-independent attribution key. Older logs (hex GUIDs carry no NPC id)
+// fall back to the localized name: within one dungeon the name is the stable
+// key, and duplicate names are summed (any death of that name is dungeon
+// progress) with a warning, because per-entry attribution becomes ambiguous.
 //
-// Note: combat-log names are localized like the client. The season snapshot
-// is enUS; on other locales unknown names are reported instead of counted.
+// Note: the season snapshot is enUS; on other locales the name fallback may
+// miss and such deaths are reported as unknown.
 
 function normalizeName(name) {
   return String(name || '').trim().toLowerCase();
@@ -34,6 +36,7 @@ function buildNpcMap(season) {
   for (const [idxStr, d] of Object.entries(season.dungeons || {})) {
     const idx = Number(idxStr);
     const byName = new Map();
+    const byNpcId = new Map();
     const enemies = d.enemies || {};
     for (const e of Object.values(enemies)) {
       if (!Array.isArray(e)) continue;
@@ -56,8 +59,25 @@ function buildNpcMap(season) {
           duplicate: false,
         });
       }
+      // Per-entry snapshot for NPC-id attribution: the same name may appear
+      // as several distinct entries (e.g. two Sayaad variants), and a single
+      // death must count one entry's forces, not the summed name total.
+      if (e.npcID) {
+        if (byNpcId.has(e.npcID)) {
+          warnings.push(`dungeon ${idx}: duplicate npcID ${e.npcID} ("${name}") - first entry kept`);
+        } else {
+          byNpcId.set(e.npcID, {
+            name,
+            forces,
+            npcID: e.npcID,
+            isBoss: !!e.isBoss,
+            encounterID: e.encounterID || null,
+            duplicate: false,
+          });
+        }
+      }
     }
-    dungeons[idx] = { mapID: d.mapID || null, total: Number(d.total) || 0, byName };
+    dungeons[idx] = { mapID: d.mapID || null, total: Number(d.total) || 0, byName, byNpcId };
   }
   return { dungeons, warnings };
 }
@@ -67,6 +87,13 @@ function lookup(npcMap, dungeonIdx, rawName) {
   const d = npcMap.dungeons[dungeonIdx];
   if (!d) return null;
   return d.byName.get(normalizeName(rawName)) || null;
+}
+
+// NPC-id lookup for one dungeon; null when the dungeon or id is unknown.
+function lookupByNpcId(npcMap, dungeonIdx, npcId) {
+  const d = npcMap.dungeons[dungeonIdx];
+  if (!d || npcId == null) return null;
+  return d.byNpcId.get(npcId) || null;
 }
 
 // Boss evidence for the matcher: encounter ids and names of one dungeon.
@@ -80,4 +107,4 @@ function dungeonBosses(npcMap, dungeonIdx) {
   return out;
 }
 
-module.exports = { loadSeason, buildNpcMap, lookup, normalizeName, dungeonBosses };
+module.exports = { loadSeason, buildNpcMap, lookup, lookupByNpcId, normalizeName, dungeonBosses };

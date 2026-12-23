@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
-const { loadSeason, buildNpcMap, lookup, dungeonBosses } = require('../src/npc-map');
+const { loadSeason, buildNpcMap, lookup, lookupByNpcId, dungeonBosses } = require('../src/npc-map');
 
 test('buildNpcMap: forces, duplicates summed and warned, bosses listed', () => {
   // Mixed Lua tables parse as arrays with named properties attached.
@@ -34,6 +34,30 @@ test('buildNpcMap: forces, duplicates summed and warned, bosses listed', () => {
   assert.strictEqual(bosses[0].name, 'Boss B');
   assert.strictEqual(map.warnings.length, 1);
   assert.match(map.warnings[0], /duplicate enemy name/);
+});
+
+test('lookupByNpcId: exact per-entry forces, unaffected by name duplicates', () => {
+  const mixed = (forces, props) => Object.assign([forces], props);
+  const season = {
+    dungeons: {
+      [5]: {
+        mapID: 100, total: 30,
+        enemies: {
+          [1]: mixed(10, { npcID: 111, name: 'Mob A' }),
+          [2]: mixed(20, { npcID: 222, name: 'Mob A' }), // same name, other id
+          [3]: mixed(0, { name: 'Boss B', isBoss: true, encounterID: 9 }),
+        },
+      },
+    },
+  };
+  const map = buildNpcMap(season);
+  // The name view sums duplicates; the NPC-id view stays per entry.
+  assert.strictEqual(lookup(map, 5, 'Mob A').forces, 30);
+  assert.strictEqual(lookupByNpcId(map, 5, 111).forces, 10);
+  assert.strictEqual(lookupByNpcId(map, 5, 222).forces, 20);
+  assert.strictEqual(lookupByNpcId(map, 5, 999), null); // unknown id
+  assert.strictEqual(lookupByNpcId(map, 99, 111), null); // unknown dungeon
+  assert.strictEqual(lookupByNpcId(map, 5, null), null);
 });
 
 test('the real SeasonData.lua loads and carries npc ids', () => {

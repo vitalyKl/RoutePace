@@ -22,7 +22,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { LogReader, collectLogFiles } = require('./log-reader');
 const { CombatLogParser, DEFAULT_LUST_SPELLS } = require('./combatlog-parser');
-const { loadSeason, buildNpcMap, lookup } = require('./npc-map');
+const { loadSeason, buildNpcMap, lookup, lookupByNpcId } = require('./npc-map');
 const { matchRuns } = require('./run-matcher');
 
 const SCHEMA_VERSION = 1;
@@ -103,7 +103,13 @@ function attributeForces(segment, npcMap, dungeonIdx) {
   const deaths = segment.events.filter(e => e.type === 'death');
   for (const d of deaths) {
     if (d.kind !== 'creature') { nonCreature++; continue; }
-    const entry = dungeonIdx != null ? lookup(npcMap, dungeonIdx, d.name) : null;
+    // Preferred key: the NPC id embedded in advanced-log creature GUIDs
+    // (locale-independent). Fall back to the localized name for older logs.
+    let entry = null;
+    if (dungeonIdx != null) {
+      if (d.npcId != null) entry = lookupByNpcId(npcMap, dungeonIdx, d.npcId);
+      if (!entry && d.name) entry = lookup(npcMap, dungeonIdx, d.name);
+    }
     if (!entry) {
       unknown++;
       const key = d.name || '(unnamed)';
