@@ -185,17 +185,77 @@ function Data:GetBossAliases(dungeonIdx, nameLower)
 end
 
 ------------------------------------------------------------------------
--- Benchmark (stage 2): time-based pace curves
+-- Benchmark (stage 2): slow-tail pace curves
 ------------------------------------------------------------------------
--- Curve for a dungeon and outcome tier (+3/+2/+1): { [seconds] = force
--- share }. Generated into BenchmarkData.lua by tools/build_benchmark.js;
--- nil when no data exists for the dungeon/tier.
+-- Snapshot schema v2 (generated into BenchmarkData.lua by
+-- tools/build_benchmark.js): meta fields at the root (version, season,
+-- generated, checkpointSec, tailPercentile, minSamples), then
+-- curves {[dungeon][tier] = { [seconds] = force share }} and per-curve
+-- sample stats {[dungeon][tier] = { n, worstSec, insufficient }}.
+-- Schema v1 (flat {[dungeon][tier] = curve}) stays readable for safety.
+-- All accessors return nil on missing data - they never error.
 function Data:GetBenchmark(dungeonIdx, tier)
   local b = RP.Benchmark
-  local d = dungeonIdx and b and b[dungeonIdx]
-  local curve = d and tier and d[tier]
+  if type(b) ~= "table" then return nil end
+  local curve
+  if b.version == 2 and type(b.curves) == "table" then
+    local d = b.curves[dungeonIdx]
+    curve = d and tier and d[tier]
+  else
+    local d = dungeonIdx and b[dungeonIdx]
+    curve = d and tier and d[tier]
+  end
   if type(curve) ~= "table" or next(curve) == nil then return nil end
   return curve
+end
+
+-- Sample statistics of one curve (v2 snapshots only): { n, worstSec,
+-- insufficient }. worstSec is the absolute slowest valid completion
+-- (spec 4.3.3); insufficient means the sample is below the build-time
+-- minimum, so the HUD must present the curve as "not enough data" and
+-- never as a reliable deviation.
+function Data:BenchmarkStats(dungeonIdx, tier)
+  local b = RP.Benchmark
+  if type(b) ~= "table" or b.version ~= 2 or type(b.stats) ~= "table" then return nil end
+  local d = b.stats[dungeonIdx]
+  local st = d and tier and d[tier]
+  if type(st) ~= "table" then return nil end
+  return st
+end
+
+-- Snapshot meta (v2 only): season, generated, checkpointSec,
+-- tailPercentile, minSamples; nil for v1 or empty snapshots.
+function Data:BenchmarkInfo()
+  local b = RP.Benchmark
+  if type(b) ~= "table" or b.version ~= 2 then return nil end
+  return {
+    season = b.season, generated = b.generated,
+    checkpointSec = b.checkpointSec, tailPercentile = b.tailPercentile,
+    minSamples = b.minSamples,
+  }
+end
+
+-- Seconds at which the curve reaches 100% forces (linear interpolation
+-- between the checkpoints around the crossing). nil when the curve never
+-- reaches 100% inside its checkpoint range or does not exist: the HUD
+-- then shows no expected finish rather than a guess (spec 4.3.5).
+function Data:BenchmarkExpectedFinish(dungeonIdx, tier)
+  local curve = self:GetBenchmark(dungeonIdx, tier)
+  if not curve then return nil end
+  local times = {}
+  for t in pairs(curve) do times[#times + 1] = t end
+  table.sort(times)
+  local prevT, prevF = 0, 0
+  for i = 1, #times do
+    local t = times[i]
+    local f = curve[t]
+    if f >= 1 then
+      if f <= prevF then return t end
+      return prevT + (1 - prevF) / (f - prevF) * (t - prevT)
+    end
+    prevT, prevF = t, f
+  end
+  return nil
 end
 
 -- Expected force share at `elapsed` seconds for the curve: linearly

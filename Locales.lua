@@ -11,8 +11,12 @@ RP.translations.ruRU = {
   ["Plan now"] = "План сейчас",
   ["after this pull"] = "после этого пула",
   ["%.1f%% MISSING"] = "−%.1f%% недобрано",
-  ["%.1f%% behind"] = "%.1f%% позади",
-  ["+%.1f%% ahead"] = "+%.1f%% впереди",
+  -- Benchmark status wording (spec 4.3.5): deviation from the target
+  -- tier's slow-tail curve. The ahead/behind pair is retired with stage 2.
+  ["%.1f%% below slow-tail"] = "%.1f%% ниже slow-tail",
+  ["+%.1f%% above slow-tail"] = "+%.1f%% выше slow-tail",
+  ["within slow-tail range"] = "в пределах slow-tail",
+  ["insufficient data (n=%d)"] = "недостаточно данных (n=%d)",
   -- Route deviation (RouteProgress). The ahead/behind wording above is kept
   -- for the time-based benchmark pace (reserved, spec 4.1.5).
   ["%.1f%% under plan"] = "%.1f%% ниже плана",
@@ -59,6 +63,15 @@ RP.translations.ruRU = {
   ["No valid pulls."] = "Нет корректных пуллов.",
   ["Bloodlust on pulls: %s"] = "Bloodlust на пуллах: %s",
   ["Ticks on the bar show where Bloodlust starts."] = "Тики на полосе показывают, где начинается Bloodlust.",
+  -- Benchmark section in the settings panel (spec stage 2, 4.3.6)
+  ["Benchmark:"] = "Эталон темпа:",
+  ["Target"] = "Цель",
+  ["%d runs"] = "%d забегов",
+  ["updated %s"] = "обновлено %s",
+  ["insufficient data"] = "недостаточно данных",
+  ["slowest run %s"] = "самый медленный %s",
+  ["slow-tail 100%% at %s"] = "slow-tail 100%% на %s",
+  ["no benchmark data for this dungeon."] = "нет эталонных данных для этого подземелья.",
   ["no active run"] = "нет активного забега",
   ["dungeon=%s route=%s kills=%d/%d offset=%s current=%d"] = "подземелье=%s маршрут=%s убито=%d/%d смещение=%s текущий пул=%d",
 }

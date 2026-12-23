@@ -207,6 +207,67 @@ local function buildSettings()
     RP:Fire("TRACKER_UPDATED")
   end)
 
+  -- Benchmark (spec stage 2, 4.3.6): the target tier whose slow-tail curve
+  -- the plan line compares against, plus the data-quality indicator for the
+  -- current dungeon: sample size, update date, slowest valid run and the
+  -- slow-tail 100% point (spec 4.3.5).
+  local benchLabel = label(L["Benchmark:"], f, 12, y)
+  benchLabel:SetPoint("RIGHT", f, "RIGHT", -12, 0)
+  y = y - 24
+  local refreshBenchmark
+  local tierButtons = {}
+  for i, tier in ipairs({ 3, 2, 1 }) do
+    local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    b:SetSize(44, 20)
+    b:SetPoint("TOPLEFT", f, "TOPLEFT", 12 + (i - 1) * 52, y)
+    b:SetText("+" .. tier)
+    b.tier = tier
+    b:SetScript("OnClick", function(self)
+      RP.settings.benchmarkTier = self.tier
+      RP:Fire("SETTINGS_CHANGED")
+      refreshBenchmark()
+    end)
+    tierButtons[i] = b
+  end
+  y = y - 26
+  local benchNote = label("", f, 12, y)
+  y = y - 26
+
+  refreshBenchmark = function()
+    local target = Tracker.dungeonIdx or (RP.db and RP.db.lastDungeonIdx)
+    local tier = RP.settings.benchmarkTier or 2
+    local parts = { RP:Hex("muted", L["Target"] .. " ") .. RP:Hex("text", "+" .. tier) }
+    local stats = target and Data:BenchmarkStats(target, tier)
+    if stats then
+      local meta = Data:BenchmarkInfo()
+      parts[#parts + 1] = RP:Hex("dim", "  |  ")
+      parts[#parts + 1] = RP:Hex("muted", string.format(L["%d runs"], stats.n or 0))
+      if meta and meta.generated then
+        parts[#parts + 1] = RP:Hex("dim", "  |  ")
+        parts[#parts + 1] = RP:Hex("muted", string.format(L["updated %s"], meta.generated))
+      end
+      if stats.insufficient then
+        parts[#parts + 1] = RP:Hex("warning", "  " .. L["insufficient data"])
+      else
+        if stats.worstSec then
+          parts[#parts + 1] = RP:Hex("dim", "  |  ")
+          parts[#parts + 1] = RP:Hex("muted",
+            string.format(L["slowest run %s"], RP:FormatTime(stats.worstSec)))
+        end
+        local finish = Data:BenchmarkExpectedFinish(target, tier)
+        if finish then
+          parts[#parts + 1] = RP:Hex("dim", "  |  ")
+          parts[#parts + 1] = RP:Hex("muted",
+            string.format(L["slow-tail 100%% at %s"], RP:FormatTime(finish)))
+        end
+      end
+    elseif target then
+      parts[#parts + 1] = RP:Hex("dim", "  |  ")
+      parts[#parts + 1] = RP:Hex("muted", L["no benchmark data for this dungeon."])
+    end
+    benchNote:SetText(table.concat(parts, ""))
+  end
+
   local reset = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
   reset:SetSize(140, 24)
   reset:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
@@ -252,6 +313,7 @@ local function buildSettings()
       routeNote:SetText("")
     end
     refreshLust()
+    refreshBenchmark()
   end
 
   settingsFrame = f

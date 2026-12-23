@@ -1,3 +1,4 @@
 tools/node_modules/
 analyzer/out/
 analyzer/node_modules/
+benchmark-aggregate.json

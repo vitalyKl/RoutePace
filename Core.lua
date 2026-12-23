@@ -51,6 +51,8 @@ local defaults = {
     minimapAngle = 225,  -- position of the minimap button, degrees
     historyMax = 200,     -- run history cap (oldest entries trimmed first)
     bonusThresholds = { 0.6, 0.8 }, -- finish-time shares of +3 / +2
+    benchmarkTier = 2,    -- target benchmark tier for the plan-line comparison
+                          -- (spec 4.3.6: default +2, last pick persisted)
   },
   routePick = {},  -- [dungeonIdx] = preset uid chosen over MDT's current selection
   run = nil,       -- live progress, survives /reload

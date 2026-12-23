@@ -107,16 +107,17 @@ local function benchmarkTier(elapsed, limit)
   return nil
 end
 
--- Time-based deviation wording (the ahead/behind pair reserved for the
--- benchmark since stage 0). Same +/-0.5 pt dead zone as the route states.
+-- Time-based status wording (spec 4.3.5): the deviation from the target
+-- tier's slow-tail curve. Same +/-0.5 pt dead zone as the route states;
+-- inside the dead zone the run is "within" the slow-tail band.
 local function benchState(delta)
   local L = RP.L
   if delta <= -0.5 then
-    return RP:Hex("danger", string.format(L["%.1f%% behind"], -delta))
+    return RP:Hex("danger", string.format(L["%.1f%% below slow-tail"], -delta))
   elseif delta >= 0.5 then
-    return RP:Hex("accent", string.format(L["+%.1f%% ahead"], delta))
+    return RP:Hex("accent", string.format(L["+%.1f%% above slow-tail"], delta))
   end
-  return RP:Hex("accent", L["on plan"])
+  return RP:Hex("accent", L["within slow-tail range"])
 end
 
 ------------------------------------------------------------------------
@@ -246,17 +247,33 @@ local function refresh()
   -- the icons carry their own percent labels; only the bar ends stay as ticks
   Bar:RenderTicks({ { pos = 0, label = "0%" }, { pos = 1, label = "100%" } }, showBar)
 
-  -- Benchmark pace (stage 2): the expected force share at this elapsed time
-  -- for the best tier still achievable. Appended to the plan line when curve
-  -- data exists; the route deviation above stays the primary comparison.
+  -- Benchmark pace (stage 2, spec 4.3.5/4.3.6): the expected force share at
+  -- this elapsed time for the TARGET tier (setting benchmarkTier, default
+  -- +2). Once the elapsed time passes the target's threshold the display
+  -- falls back to the best tier still achievable; below the minimum sample
+  -- size the segment reports "insufficient data" instead of a deviation.
+  -- Appended to the plan line when curve data exists; the route deviation
+  -- above stays the primary comparison.
   local benchStr
   if inKey and run and run.challenge and not Tracker.forcesStale and limit then
     local elapsed = Tracker:Elapsed()
-    local tier = elapsed and benchmarkTier(elapsed, limit)
+    local best = elapsed and benchmarkTier(elapsed, limit)
+    local tier = RP.settings.benchmarkTier or 2
+    if best == nil then
+      tier = nil -- over the limit: no tier left to chase
+    elseif tier > best then
+      tier = best -- target no longer achievable: show the best still left
+    end
     local frac = tier and Data:BenchmarkPace(Tracker.dungeonIdx, tier, elapsed)
     if frac then
-      benchStr = RP:Hex("dim", "  |  ") .. RP:Hex("muted", "+" .. tier .. " ")
-        .. benchState(pct * 100 - frac * 100)
+      local stats = Data:BenchmarkStats(Tracker.dungeonIdx, tier)
+      if stats and stats.insufficient then
+        benchStr = RP:Hex("dim", "  |  ") .. RP:Hex("muted", "+" .. tier .. " ")
+          .. RP:Hex("muted", string.format(L["insufficient data (n=%d)"], stats.n or 0))
+      else
+        benchStr = RP:Hex("dim", "  |  ") .. RP:Hex("muted", "+" .. tier .. " ")
+          .. benchState(pct * 100 - frac * 100)
+      end
     end
   end
 

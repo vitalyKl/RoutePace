@@ -446,19 +446,53 @@ function __smoke()
   __RP.settings.historyMax = 200
 
   ------------------------------------------------------------------------
-  -- Benchmark pace (stage 2): curve lookup, interpolation and the HUD
-  -- segment that appears on the plan line during a key
+  -- Benchmark pace (stage 2): curve lookup, interpolation, sample stats
+  -- and the HUD segment that appears on the plan line during a key
   ------------------------------------------------------------------------
+  -- v1 flat shape stays readable (backward compatibility)
   __RP.Benchmark = { [11] = { [2] = { [60] = 0.1, [120] = 0.2 } } }
-  check(__RP.Data:BenchmarkPace(11, 2, 60) == 0.1, "benchmark pace at a checkpoint")
+  check(__RP.Data:BenchmarkPace(11, 2, 60) == 0.1, "v1 curve: benchmark pace at a checkpoint")
+  check(__RP.Data:BenchmarkStats(11, 2) == nil, "v1 snapshot has no stats")
+  check(__RP.Data:BenchmarkInfo() == nil, "v1 snapshot has no meta")
+
+  -- schema v2: meta at the root, curves + per-curve sample stats
+  __RP.Benchmark = {
+    version = 2, generated = "2026-12-23", checkpointSec = 60,
+    tailPercentile = 10, minSamples = 3,
+    curves = {
+      [11] = {
+        [2] = { [60] = 0.1, [120] = 0.2 },
+        [3] = { [60] = 0.5, [120] = 1.0 },
+      },
+    },
+    stats = {
+      [11] = {
+        [2] = { n = 5, worstSec = 150, insufficient = false },
+        [3] = { n = 1, worstSec = 90, insufficient = true },
+      },
+    },
+  }
   check(math.abs(__RP.Data:BenchmarkPace(11, 2, 90) - 0.15) < 1e-9, "benchmark pace interpolates between checkpoints")
   check(math.abs(__RP.Data:BenchmarkPace(11, 2, 30) - 0.05) < 1e-9, "before the first checkpoint the share grows from zero")
   check(__RP.Data:BenchmarkPace(11, 2, 300) == 0.2, "after the last checkpoint the share holds")
   check(__RP.Data:BenchmarkPace(12, 2, 60) == nil, "no curve for an unknown dungeon")
-  check(__RP.Data:GetBenchmark(11, 3) == nil, "a missing tier is nil, not an error")
+  check(__RP.Data:GetBenchmark(11, 3) ~= nil, "v2 curves are found")
+  check(__RP.Data:GetBenchmark(11, 1) == nil, "a missing tier is nil, not an error")
+  local bstats = __RP.Data:BenchmarkStats(11, 2)
+  check(bstats and bstats.n == 5 and bstats.worstSec == 150 and bstats.insufficient == false,
+    "sample stats readable (n, worstSec, insufficient)")
+  check(__RP.Data:BenchmarkStats(11, 1) == nil, "missing stats are nil, not an error")
+  local binfo = __RP.Data:BenchmarkInfo()
+  check(binfo and binfo.generated == "2026-12-23" and binfo.minSamples == 3,
+    "snapshot meta readable")
+  -- expected finish: the +3 curve crosses 100% at 120 s; the +2 curve never does
+  check(__RP.Data:BenchmarkExpectedFinish(11, 3) == 120, "expected finish interpolates the 100% crossing")
+  check(__RP.Data:BenchmarkExpectedFinish(11, 2) == nil, "no expected finish when the curve never reaches 100%")
+  check(__RP.settings.benchmarkTier == 2, "default benchmark tier is +2 (spec 4.3.6)")
 
-  -- during a key at 700/1000 s (tier 2 still achievable) with 200/568 forces
-  -- killed, the plan line must carry the benchmark segment: 35.2% - 20% ahead
+  -- during a key at 700/1000 s (target +2 still achievable) with 200/568
+  -- forces killed, the plan line must carry the benchmark segment:
+  -- 35.2% vs the +2 slow tail (20%) -> above slow-tail
   __challenge = true
   __worldElapsed = 700
   Tracker:Refresh(true)
@@ -467,23 +501,50 @@ function __smoke()
   Tracker:ReadScenario()
   Tracker.killsTotal = 568
   __RP:Fire("TRACKER_UPDATED")
-  local benchText
-  for _, fs in ipairs(__createdFonts) do
-    if fs.__text and fs.__text:find("ahead", 1, true) then benchText = fs.__text break end
+  local function findBench(needle)
+    for _, fs in ipairs(__createdFonts) do
+      if fs.__text and fs.__text:find(needle, 1, true) then return fs.__text end
+    end
+    return nil
   end
+  local benchText = findBench("slow-tail")
   check(benchText ~= nil, "plan line shows the benchmark segment during a key")
-  check(benchText and benchText:find("+15.2%% ahead", 1) ~= nil,
-    "benchmark deviation computed (got " .. tostring(benchText) .. ")")
-  check(#__runtimeErrors == 0, "no errors with benchmark: " .. table.concat(__runtimeErrors, " | "))
+  check(benchText and benchText:find("+15.2%% above slow-tail", 1) ~= nil,
+    "benchmark deviation computed against the target tier (got " .. tostring(benchText) .. ")")
+
+  -- insufficient sample: the segment reports the sample size instead of a
+  -- deviation (spec 4.3.3/4.3.6)
+  __RP.Benchmark.stats[11][2] = { n = 1, worstSec = 150, insufficient = true }
+  __RP:Fire("TRACKER_UPDATED")
+  check(findBench("insufficient data (n=1)") ~= nil, "insufficient sample reported on the plan line")
+  check(findBench("+15.2%% above slow-tail") == nil, "no deviation shown for an insufficient sample")
+  __RP.Benchmark.stats[11][2] = { n = 5, worstSec = 150, insufficient = false }
+
+  -- past the +2 threshold the display falls back to the best tier still
+  -- achievable (+1 here): 35.2% vs the +1 slow tail (15%) at 900 s
+  __worldElapsed = 900
+  __RP:Fire("TRACKER_UPDATED")
+  local fallbackText = findBench("+20.2% above slow-tail")
+  check(fallbackText ~= nil and fallbackText:find("+1 ", 1, true) ~= nil,
+    "tier falls back to the best still achievable (got " .. tostring(fallbackText) .. ")")
+  __worldElapsed = 700
 
   -- without curve data the segment disappears again
   __RP.Benchmark = {}
   __RP:Fire("TRACKER_UPDATED")
-  local stillThere = false
-  for _, fs in ipairs(__createdFonts) do
-    if fs.__text and fs.__text:find("ahead", 1, true) then stillThere = true break end
-  end
-  check(not stillThere, "benchmark segment hidden without curve data")
+  check(findBench("slow-tail") == nil and findBench("insufficient") == nil,
+    "benchmark segment hidden without curve data")
+
+  -- the settings panel carries the target picker and the quality note
+  __RP.Tracker.dungeonIdx = 11
+  __RP:OpenSettings()
+  check(findBench("Target") ~= nil, "settings show the benchmark target (got "
+    .. tostring(findBench("Target")) .. ")")
+  check(findBench("5 runs") ~= nil and findBench("updated 2026-12-23") ~= nil,
+    "settings show the benchmark quality indicator")
+  check(findBench("slowest run 2:30") ~= nil, "settings show the slowest valid run")
+
+  check(#__runtimeErrors == 0, "no errors with benchmark: " .. table.concat(__runtimeErrors, " | "))
   __scenario.criteria = nil
   __challenge = false
   Tracker:Refresh(true)
