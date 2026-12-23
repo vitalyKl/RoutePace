@@ -1,0 +1,69 @@
+# RoutePace combat-log analyzer (external, Node.js)
+
+Stage 1 of the development spec: turns raw `WoWCombatLog*.txt` segments into
+normalized run records that the in-game addon may never produce itself
+(the Midnight API forbids reading files or the combat log from inside the
+addon). Everything here runs on your PC, outside the game.
+
+## What it does
+
+1. Reads combat log files (single file or a directory of `WoWCombatLog*.txt`),
+   tolerating rotation, truncation and half-written trailing lines.
+2. Extracts timestamped events: creature deaths (attributed to dungeon
+   enemies by name from `SeasonData.lua`), Bloodlust-family casts and
+   `ENCOUNTER_START/END` boss evidence.
+3. Matches segments against the RoutePace run history stored in SavedVariables
+   (`RoutePace.lua`), using time overlap plus boss evidence. Equal-scoring
+   candidates are never auto-merged: they go to a manual review queue.
+4. Writes idempotent JSON records (keyed by a content hash of the source
+   segment), an index and a quality report.
+
+## Usage
+
+```
+node src/cli.js parse --logs <file|dir> [options]
+```
+
+| option | meaning |
+| --- | --- |
+| `--out <dir>` | output directory (default `analyzer/out`) |
+| `--season <path>` | SeasonData.lua (default `../SeasonData.lua`) |
+| `--savedvars <path>` | RoutePace SavedVariables with the run history |
+| `--tz <offset>` | log timezone, e.g. `+03:00`, `+0300`, `180` (default: system, with a warning) |
+| `--reference-date <date>` | `YYYY-MM-DD` for year inference (default: today) |
+| `--dungeon <idx>` | force dungeon context when history matching is unavailable |
+| `--lust <ids>` | comma-separated lust spell ids (default: Bloodlust/Heroism/Time Warp/Primal Rage/Fury of the Aspects) |
+| `--slack-min <n>` | run-window slack in minutes (default 30) |
+
+Output layout:
+
+```
+out/
+  index.json          hash -> file/run metadata
+  report.json         matches, review queue, unknown deaths, quality flags
+  records/<hash>.json one normalized segment record (schema in schemas/)
+```
+
+Re-running on unchanged logs upserts the same records; nothing is duplicated.
+
+## Known limitations (documented, not hidden)
+
+* **Names are localized.** Combat-log death lines carry the client's localized
+  enemy names; the season snapshot is enUS. On other locales unknown names are
+  reported in `report.json` instead of being counted.
+* **The log has no year.** Timestamps are interpreted relative to
+  `--reference-date`; a wrong guess is flagged when timestamps end up in the
+  future.
+* **GUIDs carry no NPC id.** Deaths are attributed by name; duplicate names
+  within one dungeon are summed and warned about.
+* **Timezone** must be explicit or the system offset is used with a warning;
+  historical DST shifts can misalign timestamps.
+
+## Tests
+
+```
+npm test        # node --test, no external dependencies
+```
+
+Fixtures live in `tests/fixtures/`: a control combat log, a SavedVariables
+file and the expected record are asserted end-to-end by the integration test.

@@ -1,0 +1,99 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "RoutePace normalized combat-log segment",
+  "type": "object",
+  "required": ["schemaVersion", "segmentHash", "source", "encounters", "lust", "attribution", "quality"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "minimum": 1 },
+    "segmentHash": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "source": {
+      "type": "object",
+      "required": ["file", "size", "lines"],
+      "properties": {
+        "file": { "type": "string" },
+        "size": { "type": "integer" },
+        "lines": { "type": "integer" },
+        "firstEpoch": { "type": ["integer", "null"] },
+        "lastEpoch": { "type": ["integer", "null"] }
+      }
+    },
+    "match": {
+      "type": ["object", "null"],
+      "properties": {
+        "runId": { "type": ["string", "null"] },
+        "score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "reasons": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "dungeonIdx": { "type": ["integer", "null"] },
+    "encounters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["t", "phase"],
+        "properties": {
+          "t": { "type": "integer" },
+          "phase": { "enum": ["start", "end"] },
+          "encounterId": { "type": ["integer", "null"] },
+          "name": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "lust": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["t", "spellId"],
+        "properties": {
+          "t": { "type": "integer" },
+          "spellId": { "type": "integer" },
+          "spellName": { "type": ["string", "null"] },
+          "sourceName": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "attribution": {
+      "type": "object",
+      "required": ["deaths", "timeline", "forces"],
+      "properties": {
+        "deaths": {
+          "type": "object",
+          "required": ["total", "known", "unknown", "nonCreature"],
+          "properties": {
+            "total": { "type": "integer" },
+            "known": { "type": "integer" },
+            "unknown": { "type": "integer" },
+            "nonCreature": { "type": "integer" },
+            "byName": { "type": "object" }
+          }
+        },
+        "timeline": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["t", "forces"],
+            "properties": { "t": { "type": "integer" }, "forces": { "type": "number" } }
+          }
+        },
+        "forces": {
+          "type": "object",
+          "required": ["got"],
+          "properties": {
+            "got": { "type": "number" },
+            "required": { "type": ["integer", "null"] },
+            "percent": { "type": ["number", "null"] }
+          }
+        }
+      }
+    },
+    "quality": {
+      "type": "object",
+      "properties": {
+        "partialTail": { "type": "boolean" },
+        "truncated": { "type": "boolean" },
+        "unparsedLines": { "type": "integer" },
+        "warnings": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

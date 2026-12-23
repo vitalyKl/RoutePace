@@ -7,8 +7,9 @@
 //
 // What it mirrors from MDT (see MDT/Midnight/*.lua):
 //   dungeonIndex, mapID, zoneIds, subzoneAreaIDs, dungeonTotalCount, and
-//   per-enemy: count (force), isBoss/encounterID/name (bosses), displayId
-//   (boss portrait id used by the HUD).
+//   per-enemy: count (force), npcID (stable creature id used by the combat
+//   log analyzer), isBoss/encounterID/name (bosses), displayId (boss portrait
+//   id used by the HUD).
 //
 // Manual tuning is preserved: "clones = { ... }" overrides present in the
 // previous snapshot are carried over to the same dungeon (by mapID) and enemy
@@ -52,6 +53,7 @@ function parseMDT(file) {
     }
     if (!cur) continue;
     if ((m = line.match(/^\s*\["name"\] = "([^"]+)"/))) cur.name = m[1];
+    else if ((m = line.match(/^\s*\["id"\] = (\d+)/))) cur.npcID = +m[1];
     else if ((m = line.match(/^\s*\["count"\] = (\d+)/))) cur.count = +m[1];
     else if ((m = line.match(/^\s*\["displayId"\] = (\d+)/))) cur.displayId = +m[1];
     else if ((m = line.match(/^\s*\["encounterID"\] = (\d+)/))) cur.encounterID = +m[1];
@@ -115,20 +117,40 @@ for (const d of dungeons) {
   for (const e of d.enemies) {
     if (e.encounterID) encCount.set(e.encounterID, (encCount.get(e.encounterID) || 0) + 1);
   }
+  // Duplicate npc ids inside one dungeon are ambiguous for the analyzer's
+  // force attribution (spec 4.2.3): keep the data, warn loudly.
+  const npcCount = new Map();
+  for (const e of d.enemies) {
+    if (e.npcID) npcCount.set(e.npcID, (npcCount.get(e.npcID) || 0) + 1);
+  }
+  for (const [id, n] of npcCount) {
+    if (n > 1) warnings.push(`${d.dungeonIndex}: npcID ${id} used by ${n} enemy entries (ambiguous)`);
+  }
   for (const e of d.enemies) {
     const ov = overrides.get(d.mapID) && overrides.get(d.mapID)[e.idx];
     if (ov) { // hand-tuned entry from the previous snapshot is kept verbatim
+      // Overrides travel by enemy index (the old snapshot has no npc ids);
+      // when both sides carry a name, verify they still denote the same enemy.
+      const nm = ov.match(/name\s*=\s*"([^"]+)"/);
+      if (nm && e.name && nm[1].toLowerCase() !== e.name.toLowerCase()) {
+        warnings.push(`clones override at [${d.mapID}][${e.idx}] names "${nm[1]}" but MDT now says "${e.name}" - verify identity`);
+      }
       out.push(`      [${e.idx}] = { ${ov} },`);
       continue;
     }
+    const npc = e.npcID ? ', npcID = ' + e.npcID : '';
+    // Names let the combat-log analyzer attribute UNIT_DIED entries to the
+    // season snapshot (the GUID itself carries no NPC id).
+    const nm = e.name && !e.isBoss ? ', name = "' + e.name.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"' : '';
     if (e.isBoss || e.encounterID) {
       const enc = e.encounterID && encCount.get(e.encounterID) === 1 ? ', encounterID = ' + e.encounterID : '';
-      out.push(`      [${e.idx}] = { ${e.count || 0}, isBoss = true, name = "${e.name}"${enc}${e.displayId ? ', displayId = ' + e.displayId : ''} },`);
+      out.push(`      [${e.idx}] = { ${e.count || 0}, isBoss = true, name = "${e.name}"${npc}${enc}${e.displayId ? ', displayId = ' + e.displayId : ''} },`);
     } else {
       const force = e.count || 0;
-      out.push(`      [${e.idx}] = { ${force} },`);
+      out.push(`      [${e.idx}] = { ${force}${npc}${nm} },`);
     }
     if ((e.isBoss || e.encounterID) && !e.displayId) warnings.push(`${e.name}: no displayId in MDT data`);
+    if (!e.npcID) warnings.push(`${e.name || 'enemy ' + e.idx}: no npc id in MDT data`);
   }
   out.push('    } },');
 }

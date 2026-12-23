@@ -1,0 +1,13 @@
+{
+  "name": "routepace-analyzer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "External combat-log analyzer for RoutePace: normalizes WoWCombatLog segments, matches them against RoutePace run history and feeds the benchmark builder.",
+  "main": "src/cli.js",
+  "scripts": {
+    "test": "node --test tests/",
+    "analyze": "node src/cli.js parse"
+  },
+  "engines": { "node": ">=18" },
+  "license": "GPL-2.0"
+}

@@ -75,6 +75,7 @@ HUD/Position.lua     dragging, saved position, scale, alpha, lock
 HUD/Settings.lua     settings panel
 textures/            shipped .tga (POT-padded) + source .png
 tools/               dev scripts (node), see below
+analyzer/            external combat-log analyzer (node), see analyzer/README.md
 ```
 
 ## Development tools (`tools/`, requires node)
@@ -96,6 +97,23 @@ node tools/regen_season.js [MDT_DIR] [SEASON_FILE]
 node tools/png2tga.js <in.png> <out.tga> <contentW> <contentH>
 node tools/verify_tga2.js <tgaDir> <pngDir>
 ```
+
+## Combat-log analyzer (`analyzer/`, requires node)
+
+The addon itself may not read files or the combat log in-game (Midnight
+restrictions), so run normalization lives in a separate external tool:
+
+```
+cd analyzer
+npm test                                              # unit + integration tests
+node src/cli.js parse --logs <WoWCombatLog*.txt|dir> \
+    --savedvars <path>\RoutePace.lua --tz +03:00
+```
+
+It matches log segments against the addon's run history, attributes enemy
+deaths to forces using SeasonData.lua, and writes normalized JSON records for
+the future benchmark builder (stage 2). Details and known limitations:
+[analyzer/README.md](analyzer/README.md).
 
 Texture notes: WoW only loads power-of-two custom textures, so every canvas
 is padded with transparent pixels to the next POT size and the content stays
