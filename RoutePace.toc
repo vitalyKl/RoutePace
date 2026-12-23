@@ -13,6 +13,7 @@
 ## X-License: GPL-2.0
 
 SeasonData.lua
+BenchmarkData.lua
 Locales.lua
 Core.lua
 Data.lua

@@ -94,6 +94,31 @@ local function routeState(delta)
   return RP.color.warning, RP:Hex("accent", L["on plan"])
 end
 
+-- Benchmark pace (stage 2): the best outcome tier still achievable at the
+-- current elapsed time, using the same thresholds the history classification
+-- uses. nil once the time limit is blown (no tier left to chase).
+local function benchmarkTier(elapsed, limit)
+  if not elapsed or not limit or limit <= 0 then return nil end
+  local t = (RP.settings and RP.settings.bonusThresholds) or { 0.6, 0.8 }
+  local ratio = elapsed / limit
+  if ratio <= t[1] then return 3 end
+  if ratio <= t[2] then return 2 end
+  if ratio <= 1 then return 1 end
+  return nil
+end
+
+-- Time-based deviation wording (the ahead/behind pair reserved for the
+-- benchmark since stage 0). Same +/-0.5 pt dead zone as the route states.
+local function benchState(delta)
+  local L = RP.L
+  if delta <= -0.5 then
+    return RP:Hex("danger", string.format(L["%.1f%% behind"], -delta))
+  elseif delta >= 0.5 then
+    return RP:Hex("accent", string.format(L["+%.1f%% ahead"], delta))
+  end
+  return RP:Hex("accent", L["on plan"])
+end
+
 ------------------------------------------------------------------------
 -- Waiting state: inside an instance whose dungeon we cannot map
 ------------------------------------------------------------------------
@@ -208,8 +233,7 @@ local function refresh()
   end
 
   -- Route deviation (RouteProgress): only while the forces are fresh. The
-  -- time-based BenchmarkPace will get its own display once benchmark data
-  -- exists (spec 4.1.5 / stage 2); ahead/behind wording stays reserved for it.
+  -- time-based benchmark (stage 2) is appended as an extra segment below.
   local delta = nil
   if plan and total > 0 and inKey and run and run.challenge and not Tracker.forcesStale then
     delta = (Tracker.kills - Tracker.planBefore) / total * 100
@@ -221,6 +245,20 @@ local function refresh()
   -- the icons carry their own percent labels; only the bar ends stay as ticks
   Bar:RenderTicks({ { pos = 0, label = "0%" }, { pos = 1, label = "100%" } }, showBar)
 
+  -- Benchmark pace (stage 2): the expected force share at this elapsed time
+  -- for the best tier still achievable. Appended to the plan line when curve
+  -- data exists; the route deviation above stays the primary comparison.
+  local benchStr
+  if inKey and run and run.challenge and not Tracker.forcesStale and limit then
+    local elapsed = Tracker:Elapsed()
+    local tier = elapsed and benchmarkTier(elapsed, limit)
+    local frac = tier and Data:BenchmarkPace(Tracker.dungeonIdx, tier, elapsed)
+    if frac then
+      benchStr = RP:Hex("dim", "  |  ") .. RP:Hex("muted", "+" .. tier .. " ")
+        .. benchState(pct * 100 - frac * 100)
+    end
+  end
+
   -- plan / ahead-behind line
   if not Data:Available() then
     Text:SetPlan(RP:Hex("muted", L["Route pace needs season data - regenerate SeasonData.lua."]))
@@ -230,11 +268,12 @@ local function refresh()
     local _, state = routeState(delta)
     Text:SetPlan(pctStr .. RP:Hex("dim", "  |  ") .. RP:Hex("muted", L["Plan now"] .. " ")
       .. RP:Hex("text", RP:FormatPercent(Tracker.planBefore, total))
-      .. RP:Hex("dim", "  |  ") .. state)
+      .. RP:Hex("dim", "  |  ") .. state .. (benchStr or ""))
   else
     Text:SetPlan(pctStr .. RP:Hex("dim", "  |  ") .. RP:Hex("muted", L["Plan now"] .. " ")
       .. RP:Hex("text", RP:FormatPercent(Tracker.planBefore, total))
-      .. RP:Hex("dim", "  |  " .. L["after this pull"] .. " ") .. RP:Hex("text", RP:FormatPercent(Tracker.planAfter, total)))
+      .. RP:Hex("dim", "  |  " .. L["after this pull"] .. " ") .. RP:Hex("text", RP:FormatPercent(Tracker.planAfter, total))
+      .. (benchStr or ""))
   end
 
   Text:RenderTimer(Tracker:Elapsed(), limit)

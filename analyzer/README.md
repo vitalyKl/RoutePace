@@ -67,3 +67,15 @@ npm test        # node --test, no external dependencies
 
 Fixtures live in `tests/fixtures/`: a control combat log, a SavedVariables
 file and the expected record are asserted end-to-end by the integration test.
+
+## Benchmark curves (stage 2)
+
+The records collected here are the raw material for the addon's pace
+benchmarks. `../tools/build_benchmark.js` aggregates them into
+`BenchmarkData.lua` (median force share per checkpoint second, per dungeon and
+outcome tier +3/+2/+1); the building logic lives in `src/benchmark-builder.js`
+and is unit tested. Regenerate the curves after each log-collection session:
+
+```
+node ../tools/build_benchmark.js --records out/records --savedvars <RoutePace.lua>
+```

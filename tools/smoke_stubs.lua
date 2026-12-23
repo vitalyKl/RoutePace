@@ -9,6 +9,7 @@ __RP = {}
 
 __frames = {}
 __createdTextures = {}
+__createdFonts = {}
 __runtimeErrors = {}
 __capture = nil
 
@@ -55,7 +56,9 @@ function methods.CreateTexture(self)
   return t
 end
 function methods.CreateFontString(self)
-  return newStub("fontstring")
+  local fs = newStub("fontstring")
+  table.insert(__createdFonts, fs)
+  return fs
 end
 
 function methods.SetSize(self, w, h) self.__w, self.__h = w, h end
@@ -438,6 +441,49 @@ function __smoke()
   __RP.RunHistory:Trim()
   check(#hist == 2, "history trimmed to historyMax")
   __RP.settings.historyMax = 200
+
+  ------------------------------------------------------------------------
+  -- Benchmark pace (stage 2): curve lookup, interpolation and the HUD
+  -- segment that appears on the plan line during a key
+  ------------------------------------------------------------------------
+  __RP.Benchmark = { [11] = { [2] = { [60] = 0.1, [120] = 0.2 } } }
+  check(__RP.Data:BenchmarkPace(11, 2, 60) == 0.1, "benchmark pace at a checkpoint")
+  check(math.abs(__RP.Data:BenchmarkPace(11, 2, 90) - 0.15) < 1e-9, "benchmark pace interpolates between checkpoints")
+  check(math.abs(__RP.Data:BenchmarkPace(11, 2, 30) - 0.05) < 1e-9, "before the first checkpoint the share grows from zero")
+  check(__RP.Data:BenchmarkPace(11, 2, 300) == 0.2, "after the last checkpoint the share holds")
+  check(__RP.Data:BenchmarkPace(12, 2, 60) == nil, "no curve for an unknown dungeon")
+  check(__RP.Data:GetBenchmark(11, 3) == nil, "a missing tier is nil, not an error")
+
+  -- during a key at 700/1000 s (tier 2 still achievable) with 200/568 forces
+  -- killed, the plan line must carry the benchmark segment: 35.2% - 20% ahead
+  __challenge = true
+  __worldElapsed = 700
+  Tracker:Refresh(true)
+  Tracker:Run().timeLimit = 1000
+  __scenario.criteria = { [1] = { isWeightedProgress = true, quantityString = "200/568", totalQuantity = 568 } }
+  Tracker:ReadScenario()
+  Tracker.killsTotal = 568
+  __RP:Fire("TRACKER_UPDATED")
+  local benchText
+  for _, fs in ipairs(__createdFonts) do
+    if fs.__text and fs.__text:find("ahead", 1, true) then benchText = fs.__text break end
+  end
+  check(benchText ~= nil, "plan line shows the benchmark segment during a key")
+  check(benchText and benchText:find("+15.2%% ahead", 1) ~= nil,
+    "benchmark deviation computed (got " .. tostring(benchText) .. ")")
+  check(#__runtimeErrors == 0, "no errors with benchmark: " .. table.concat(__runtimeErrors, " | "))
+
+  -- without curve data the segment disappears again
+  __RP.Benchmark = {}
+  __RP:Fire("TRACKER_UPDATED")
+  local stillThere = false
+  for _, fs in ipairs(__createdFonts) do
+    if fs.__text and fs.__text:find("ahead", 1, true) then stillThere = true break end
+  end
+  check(not stillThere, "benchmark segment hidden without curve data")
+  __scenario.criteria = nil
+  __challenge = false
+  Tracker:Refresh(true)
 
   -- leaving to the world: back to test mode without errors
   __setZone(nil)

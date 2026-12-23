@@ -185,6 +185,45 @@ function Data:GetBossAliases(dungeonIdx, nameLower)
 end
 
 ------------------------------------------------------------------------
+-- Benchmark (stage 2): time-based pace curves
+------------------------------------------------------------------------
+-- Curve for a dungeon and outcome tier (+3/+2/+1): { [seconds] = force
+-- share }. Generated into BenchmarkData.lua by tools/build_benchmark.js;
+-- nil when no data exists for the dungeon/tier.
+function Data:GetBenchmark(dungeonIdx, tier)
+  local b = RP.Benchmark
+  local d = dungeonIdx and b and b[dungeonIdx]
+  local curve = d and tier and d[tier]
+  if type(curve) ~= "table" or next(curve) == nil then return nil end
+  return curve
+end
+
+-- Expected force share at `elapsed` seconds for the curve: linearly
+-- interpolated between checkpoints; before the first checkpoint the share
+-- grows linearly from 0, after the last one it holds. Deterministic: the
+-- same inputs always give the same output.
+function Data:BenchmarkPace(dungeonIdx, tier, elapsed)
+  local curve = self:GetBenchmark(dungeonIdx, tier)
+  if not curve or not elapsed or elapsed <= 0 then return nil end
+  local times = {}
+  for t in pairs(curve) do times[#times + 1] = t end
+  table.sort(times)
+  local first = times[1]
+  if elapsed <= first then
+    return curve[first] * elapsed / first
+  end
+  for i = 2, #times do
+    local t = times[i]
+    if elapsed <= t then
+      local t0 = times[i - 1]
+      local f0, f1 = curve[t0], curve[t]
+      return f0 + (f1 - f0) * (elapsed - t0) / (t - t0)
+    end
+  end
+  return curve[times[#times]]
+end
+
+------------------------------------------------------------------------
 -- Routes (MDT presets saved in MythicDungeonToolsDB)
 ------------------------------------------------------------------------
 -- All valid presets of a dungeon, sorted by name. { preset, ... }

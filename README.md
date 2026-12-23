@@ -66,6 +66,7 @@ Data.lua             season snapshot + MDT preset/plan access, dungeon detect
 RunHistory.lua       finalized key runs ledger (runId, outcome, schema)
 Tracker.lua          live progress: scenario forces, boss kills, timer, prediction
 SeasonData.lua       generated season snapshot (see tools/regen_season.js)
+BenchmarkData.lua    generated pace curves +3/+2/+1 (see tools/build_benchmark.js)
 Minimap.lua          minimap button
 HUD/HUD.lua          HUD coordinator: frame, refresh orchestration, test mode
 HUD/Bar.lua          bar quad: backplate, fill, marker, end ticks
@@ -94,6 +95,11 @@ node tools/regen_season.js [MDT_DIR] [SEASON_FILE]
                                        # regenerate SeasonData.lua from MDT's
                                        # static data (once per M+ season);
                                        # manual "clones" overrides are kept
+node tools/build_benchmark.js --records <analyzer/out/records> \
+    --savedvars <RoutePace.lua>        # build BenchmarkData.lua pace curves
+                                       # (+3/+2/+1) from analyzer records and
+                                       # the run history; run after collecting
+                                       # combat logs
 node tools/png2tga.js <in.png> <out.tga> <contentW> <contentH>
 node tools/verify_tga2.js <tgaDir> <pngDir>
 ```
@@ -112,7 +118,9 @@ node src/cli.js parse --logs <WoWCombatLog*.txt|dir> \
 
 It matches log segments against the addon's run history, attributes enemy
 deaths to forces using SeasonData.lua, and writes normalized JSON records for
-the future benchmark builder (stage 2). Details and known limitations:
+the future benchmark builder (stage 2). Collected records feed
+`tools/build_benchmark.js`, which generates the +3/+2/+1 pace curves the HUD
+shows as "ahead/behind" during a key. Details and known limitations:
 [analyzer/README.md](analyzer/README.md).
 
 Texture notes: WoW only loads power-of-two custom textures, so every canvas
