@@ -16,6 +16,13 @@ Marker position on the bar: the forces BEFORE the marked pull
 (plan.cum[pullIdx - 1], zero for the first pull) over the route total - the
 same linear axis the fill, the boss icons and the ticks use. A marker at X%
 therefore means "Bloodlust starts when the bar reaches X%".
+
+Design decision (user, 2026-12-23): the plan is ALWAYS set by the player for
+a specific route and is never derived from combat-log analysis. Routes and
+group compositions differ between groups, so local logs cannot say where
+Bloodlust "should" be used. A statistical approach would require aggregating
+a large number of runs (e.g. parsed from Warcraft Logs), not a few local
+logs. Do not add log-derived auto-suggestions to this module.
 ]]
 
 RP.LustPlan = {}

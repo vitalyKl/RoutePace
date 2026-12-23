@@ -46,6 +46,17 @@ out/
 
 Re-running on unchanged logs upserts the same records; nothing is duplicated.
 
+## Design decision: Bloodlust is planned from routes, not from logs
+
+The analyzer records Bloodlust-family casts as raw facts (the `lust` field of
+a run record) and counts them in `report.json`. That is observation only:
+the addon must never derive a Bloodlust plan from this data. Every group has
+its own route and composition, so a handful of local logs cannot say where
+Bloodlust "should" be used. The in-game plan (`LustPlan.lua`, spec stage 3)
+is therefore set manually by the player, keyed to the exact route fingerprint.
+If Lust statistics are ever wanted, the right source is an aggregation over
+many runs (e.g. a Warcraft Logs parser), not local combat logs.
+
 ## Known limitations (documented, not hidden)
 
 * **Names are localized.** Combat-log death lines carry the client's localized
